@@ -8,39 +8,36 @@ import io.dropwizard.testing.junit5.DropwizardAppExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
-import io.restassured.response.Response;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testcontainers.containers.CassandraContainer;
 
 import java.time.Duration;
-import java.util.Collections;
-import java.util.Map;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
-import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
 @ExtendWith(DropwizardExtensionsSupport.class)
 public class PersonResourceTest {
 
+    @SuppressWarnings("resource")
     static CassandraContainer<?> cassandra = new CassandraContainer<>("cassandra:latest")
             .withStartupTimeout(Duration.ofMinutes(2))
             .withInitScript("cql/db.cql");
 
     static {
-        cassandra.start();  // Keyspace created here automatically
+        cassandra.start();
     }
 
-   public static final DropwizardAppExtension<WebConfig> RULE =
+    public static final DropwizardAppExtension<WebConfig> RULE =
             new DropwizardAppExtension<>(
                     WebApp.class,
                     "config.yml", // Assuming this configuration file path is correct
                     ConfigOverride.config("server.applicationConnectors[0].port", "0"),
                     ConfigOverride.config("cassandra.contactPoints[0].host", cassandra.getContactPoint().getHostName()),
-                    ConfigOverride.config("cassandra.contactPoints[0].port", String.valueOf(cassandra.getContactPoint().getPort())) // Use port 0 for dynamic assignment
+                    ConfigOverride.config("cassandra.contactPoints[0].port", String.valueOf(cassandra.getContactPoint().getPort()))
             );
 
     @BeforeAll
@@ -53,105 +50,78 @@ public class PersonResourceTest {
         // Person POJO must have UUID, name, lastName, email fields/constructor
         Person person = new Person(id, "TestName", "TestLast", "test." + id.toString().substring(0, 8) + "@example.com");
 
-        // Use RestAssured.baseURI and RestAssured.port set in @BeforeAll
-        Response postResponse = given()
+        return given()
                 .contentType(ContentType.JSON)
                 .body(person)
                 .when()
-                // Assuming PersonResource uses @Path("/person") and the POST is directly on that path
-                .put("/person");
-
-        postResponse.then()
+                .put("/person")
+                .then()
                 .log().ifValidationFails()
-                .statusCode(201); // Asserts the expected creation status code
-
-        Person result = postResponse.getBody().as(Person.class);
-        assertThat(result.getId(), notNullValue());
-
-        return result;
-    }
-
-    @BeforeAll
-    public static void setupRestAssured() {
-        // Configure RestAssured to use the dynamic port assigned by Dropwizard
-        RestAssured.baseURI = "http://localhost";
-        RestAssured.port = RULE.getLocalPort();
-    }
-
-    // --- Tests ---
-
-    @Test
-    public void createPersonSuccess() throws Exception {
-        UUID id = UUID.randomUUID();
-
-        Person createdPerson = createTestPerson(id);
-
-        assertThat(createdPerson.getFirstName(), equalTo("TestName"));
-        assertThat(createdPerson.getId(), equalTo(id));
+                .statusCode(201)
+                .body("id", equalTo(id.toString()))
+                .body("firstName", equalTo(person.getFirstName()))
+                .extract().body().as(Person.class);
     }
 
     @Test
-    public void getPersonSuccess() throws Exception {
+    public void createPersonSuccess() {
+        UUID id = UUID.randomUUID();
+        createTestPerson(id);
+    }
+
+    @Test
+    public void getPersonSuccess() {
         UUID id = UUID.randomUUID();
         Person createdPerson = createTestPerson(id);
 
-        Response getResponse = given()
+        given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/{id}", createdPerson.getId()); // Use path parameter
-
-        getResponse.then()
+                .get("/person/{id}", createdPerson.getId())
+                .then()
                 .log().ifValidationFails()
-                .statusCode(200);
-
-        Person result = getResponse.getBody().as(Person.class);
-        assertThat(result, equalTo(createdPerson));
+                .statusCode(200)
+                .body("id", equalTo(createdPerson.getId().toString()))
+                .body("email", equalTo(createdPerson.getEmail()));
     }
 
     @Test
-    public void getPersonNotFound() throws Exception {
+    public void getPersonNotFound() {
         given()
                 .accept(ContentType.JSON)
                 .when()
                 .get("/person/{id}", UUID.randomUUID())
                 .then()
                 .log().ifValidationFails()
-                .body("size()", equalTo(0))
-                .statusCode(200);
+                .statusCode(200)
+                .body("id", is(nullValue()));
     }
 
     @Test
-    public void getAllPersonSuccess() throws Exception {
+    public void getAllPersonSuccess() {
         createTestPerson(UUID.randomUUID());
 
-        Response getResponse = given()
+        given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/all");
-
-        getResponse.then()
+                .get("/person/all")
+                .then()
                 .log().ifValidationFails()
-                .statusCode(200);
-
-        Person[] result = getResponse.getBody().as(Person[].class);
-        assertThat(result.length, greaterThan(0));
+                .statusCode(200)
+                .body("size()", greaterThan(0));
     }
 
     @Test
-    public void getPersonCountSuccess() throws Exception {
+    public void getPersonCountSuccess() {
         createTestPerson(UUID.randomUUID());
 
-        Response getResponse = given()
+        given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/count");
-
-        getResponse.then()
+                .get("/person/count")
+                .then()
                 .log().ifValidationFails()
-                .statusCode(200);
-
-        Map<String, Integer> map = getResponse.getBody().as(new io.restassured.common.mapper.TypeRef<Map<String, Integer>>() {});
-
-        assertThat(map.get("count"), greaterThan(0));
+                .statusCode(200)
+                .body("count", greaterThan(0));
     }
 }

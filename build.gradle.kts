@@ -8,7 +8,7 @@ plugins {
     java
     application
     groovy
-    id("com.gradleup.shadow") version "9.2.2"
+    id("com.gradleup.shadow") version "9.3.0"
     id("com.github.ben-manes.versions") version "0.53.0"
 }
 
@@ -38,7 +38,7 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:${property("junit")}"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testImplementation("org.testcontainers:cassandra:1.19.7")
+    testImplementation("org.testcontainers:testcontainers-cassandra:2.0.2")
 
     // Add JUnit Vintage engine if you have JUnit 3 or 4 tests you want to run
     // testRuntimeOnly("org.junit.vintage:junit-vintage-engine") // Uncomment if needed
