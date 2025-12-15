@@ -82,7 +82,10 @@ public class PersonResourceTest {
                 .log().ifValidationFails()
                 .statusCode(200)
                 .body("id", equalTo(createdPerson.getId().toString()))
-                .body("email", equalTo(createdPerson.getEmail()));
+                .body("firstName", equalTo(createdPerson.getFirstName()))
+                .body("lastName", equalTo(createdPerson.getLastName()))
+                .body("email", equalTo(createdPerson.getEmail()))
+                .statusCode(200);
     }
 
     @Test
