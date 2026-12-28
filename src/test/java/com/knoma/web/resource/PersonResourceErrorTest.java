@@ -1,10 +1,14 @@
 package com.knoma.web.resource;
 
 import com.codahale.metrics.MetricRegistry;
+import com.datastax.dse.driver.api.mapper.reactive.MappedReactiveResultSet;
+import com.datastax.oss.driver.api.core.cql.ColumnDefinitions;
+import com.datastax.oss.driver.api.core.cql.ExecutionInfo;
 import com.datastax.oss.driver.api.core.DefaultConsistencyLevel;
 import com.datastax.oss.driver.api.core.DriverTimeoutException;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.NoNodeAvailableException;
+import com.datastax.oss.driver.api.core.RequestThrottlingException;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
@@ -31,6 +35,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscriber;
+import org.reactivestreams.Subscription;
 
 import java.time.Duration;
 import java.util.Base64;
@@ -86,6 +93,7 @@ public class PersonResourceErrorTest {
                 .addResource(new PersonCountResource(new PersonCountMonitor(new FailingPersonDao(),
                         Executors.newSingleThreadScheduledExecutor(), Duration.ofSeconds(30), new MetricRegistry()),
                         new AsyncCompletion(completion.responses, DEADLINE)))
+                .addResource(new PersonImportResource(new FailingPersonDao(), Jackson.newObjectMapper()))
                 .addResource(new PersonExportResource(new FailingPersonDao(),
                         new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper()))
                 .addProvider(CassandraExceptionMapper.class)
@@ -106,7 +114,8 @@ public class PersonResourceErrorTest {
                 new UnavailableException(null, DefaultConsistencyLevel.QUORUM, 2, 1),
                 new ReadTimeoutException(null, DefaultConsistencyLevel.QUORUM, 1, 2, false),
                 new WriteTimeoutException(null, DefaultConsistencyLevel.QUORUM, 1, 2, WriteType.SIMPLE),
-                new OverloadedException(null));
+                new OverloadedException(null),
+                new RequestThrottlingException("The session has too many queued requests"));
         return Stream.of(Completion.values())
                 .flatMap(completion -> failures.stream().map(failure -> Arguments.of(completion, failure)));
     }
@@ -122,10 +131,16 @@ public class PersonResourceErrorTest {
                 resource.target("/person/count").queryParam("fresh", true).request().get(),
                 resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
+                resource.target("/person/search").queryParam("lastName", "Lovelace").request().get(),
                 resource.target("/person/export").request().get(),
+                resource.target("/person/export/reactive").request().get(),
+                resource.target("/person/import").request().post(Entity.entity(
+                        "{\"id\":\"" + UUID.randomUUID() + "\"}", PersonExportResource.NDJSON)),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
-                        .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))))) {
+                        .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))),
+                resource.target("/person").request()
+                        .post(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))))) {
             assertThat(response.getStatus(), is(503));
             assertThat(response.readEntity(ErrorMessage.class).getMessage(), containsString("temporarily unavailable"));
         }
@@ -184,6 +199,40 @@ public class PersonResourceErrorTest {
         assertThat(tookMillis, allOf(greaterThanOrEqualTo(DEADLINE.toMillis()), lessThan(5_000L)));
     }
 
+    /** A reactive result that fails with {@code failure}, or never signals anything when it is {@code null}. */
+    private record FailingRows(Throwable failure) implements MappedReactiveResultSet<Person> {
+        @Override
+        public void subscribe(Subscriber<? super Person> subscriber) {
+            subscriber.onSubscribe(new Subscription() {
+                @Override
+                public void request(long n) {
+                }
+
+                @Override
+                public void cancel() {
+                }
+            });
+            if (failure != null) {
+                subscriber.onError(failure);
+            }
+        }
+
+        @Override
+        public Publisher<? extends ColumnDefinitions> getColumnDefinitions() {
+            return subscriber -> { };
+        }
+
+        @Override
+        public Publisher<? extends ExecutionInfo> getExecutionInfos() {
+            return subscriber -> { };
+        }
+
+        @Override
+        public Publisher<Boolean> wasApplied() {
+            return subscriber -> { };
+        }
+    }
+
     /** Every call fails with {@link #FAILURE}, or never completes when it is {@code null}. */
     private static final class FailingPersonDao implements PersonDAO {
 
@@ -203,6 +252,11 @@ public class PersonResourceErrorTest {
         }
 
         @Override
+        public CompletionStage<Boolean> createIfAbsent(Person person, int ttl) {
+            return fail();
+        }
+
+        @Override
         public CompletionStage<Void> deleteById(UUID id) {
             return fail();
         }
@@ -213,7 +267,18 @@ public class PersonResourceErrorTest {
         }
 
         @Override
+        public MappedReactiveResultSet<Person> findAllReactive() {
+            return new FailingRows(FAILURE.get());
+        }
+
+        @Override
         public CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement) {
+            return fail();
+        }
+
+        @Override
+        public CompletionStage<MappedAsyncPagingIterable<Person>> findByLastName(
+                String lastName, UnaryOperator<BoundStatementBuilder> statement) {
             return fail();
         }
     }

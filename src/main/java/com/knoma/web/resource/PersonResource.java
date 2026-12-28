@@ -2,6 +2,7 @@ package com.knoma.web.resource;
 
 import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
+import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
 import com.google.inject.Inject;
 import com.knoma.web.async.AsyncCompletion;
@@ -19,6 +20,7 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -28,6 +30,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -35,6 +38,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
+import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -45,6 +50,8 @@ public class PersonResource {
 
     static final int MAX_PAGE_SIZE = 1000;
     static final int MAX_BATCH_IDS = 100;
+    /** Cassandra's maximum TTL: 20 years. */
+    static final int MAX_TTL_SECONDS = 630_720_000;
 
     private final PersonDAO dao;
     private final AsyncCompletion async;
@@ -107,8 +114,32 @@ public class PersonResource {
     public CompletionStage<PersonPage> getPersons(
             @QueryParam("limit") @DefaultValue("100") @Min(1) @Max(MAX_PAGE_SIZE) int limit,
             @QueryParam("pageToken") String pageToken) {
+        return page(dao::findAll, limit, pageToken);
+    }
+
+    /**
+     * Persons by last name, served by the SAI index {@code person_last_name_sai} (Cassandra 5.0+, see db.cql).
+     * The index is case-insensitive and Unicode-normalized, so {@code lovelace} finds {@code Lovelace}. Paged like
+     * {@code /all}.
+     */
+    @GET
+    @Timed
+    @Path("/search")
+    public CompletionStage<PersonPage> searchByLastName(
+            @QueryParam("lastName") String lastName,
+            @QueryParam("limit") @DefaultValue("100") @Min(1) @Max(MAX_PAGE_SIZE) int limit,
+            @QueryParam("pageToken") String pageToken) {
+        if (lastName == null || lastName.isBlank()) {
+            throw new BadRequestException("lastName is required, e.g. ?lastName=Lovelace");
+        }
+        return page(statement -> dao.findByLastName(lastName.strip(), statement), limit, pageToken);
+    }
+
+    private CompletionStage<PersonPage> page(
+            Function<UnaryOperator<BoundStatementBuilder>, CompletionStage<MappedAsyncPagingIterable<Person>>> query,
+            int limit, String pageToken) {
         ByteBuffer pagingState = decodePageToken(pageToken);
-        return async.complete(dao.findAll(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
+        return async.complete(query.apply(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
                 .thenApply(PersonResource::toPage)
                 .exceptionally(error -> {
                     // Cassandra rejects paging states it didn't issue (e.g. a tampered token) as a protocol error.
@@ -119,14 +150,36 @@ public class PersonResource {
                 });
     }
 
+    /**
+     * Creates a person only if the id is free: 201 with a Location header, or 409 when the id exists (the existing
+     * row is left untouched). {@code ?ttlSeconds=N} makes the row expire after N seconds. Compare {@code PUT}, which
+     * is an upsert.
+     */
+    @POST
+    @Timed
+    @Consumes(MediaType.APPLICATION_JSON)
+    public CompletionStage<Response> createPerson(
+            @NotNull @Valid Person person,
+            @QueryParam("ttlSeconds") @DefaultValue("0") @Min(0) @Max(MAX_TTL_SECONDS) int ttlSeconds) {
+        return async.complete(dao.createIfAbsent(person, ttlSeconds)).thenApply(applied -> applied
+                ? Response.created(location(person)).entity(person).build()
+                : Response.status(Response.Status.CONFLICT)
+                        .entity(new ErrorMessage(409, "Person " + person.id() + " already exists"))
+                        .build());
+    }
+
     @PUT
     @Timed
     @Consumes(MediaType.APPLICATION_JSON)
     public CompletionStage<Response> addPerson(@NotNull @Valid Person person) {
         return async.complete(dao.save(person)).thenApply(v -> Response
-                .created(UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.id()))
+                .created(location(person))
                 .entity(person)
                 .build());
+    }
+
+    private static URI location(Person person) {
+        return UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.id());
     }
 
     /** Comma-separated UUIDs, de-duplicated in order; 400 when missing, malformed or over the limit. */

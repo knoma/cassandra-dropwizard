@@ -16,18 +16,8 @@ done
 
 echo "[cassandra-init] Cassandra is available. Running schema initialization..."
 
-cqlsh "$CASSANDRA_HOST" "$CASSANDRA_PORT" -u "$CQL_USER" -p "$CQL_PASS" <<'EOF'
-CREATE KEYSPACE IF NOT EXISTS cass_drop
-  WITH replication = {'class': 'SimpleStrategy', 'replication_factor': '1'}
-  AND durable_writes = true;
-
-CREATE TABLE IF NOT EXISTS cass_drop.person (
-    id         uuid PRIMARY KEY,
-    email      text,
-    first_name text,
-    last_name  text
-);
-EOF
+# Same file the tests load with Testcontainers: keyspace, table and the SAI index.
+cqlsh "$CASSANDRA_HOST" "$CASSANDRA_PORT" -u "$CQL_USER" -p "$CQL_PASS" -f /db.cql
 
 echo "[cassandra-init] Schema created successfully."
 echo "[cassandra-init] Cassandra initialization complete."

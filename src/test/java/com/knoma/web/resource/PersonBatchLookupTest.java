@@ -1,5 +1,6 @@
 package com.knoma.web.resource;
 
+import com.datastax.dse.driver.api.mapper.reactive.MappedReactiveResultSet;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.knoma.web.async.AsyncCompletion;
@@ -37,6 +38,11 @@ public class PersonBatchLookupTest {
         }
 
         @Override
+        public CompletionStage<Boolean> createIfAbsent(Person person, int ttl) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public CompletionStage<Void> deleteById(UUID id) {
             throw new UnsupportedOperationException();
         }
@@ -47,7 +53,18 @@ public class PersonBatchLookupTest {
         }
 
         @Override
+        public MappedReactiveResultSet<Person> findAllReactive() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public CompletionStage<MappedAsyncPagingIterable<Person>> findByLastName(
+                String lastName, UnaryOperator<BoundStatementBuilder> statement) {
             throw new UnsupportedOperationException();
         }
     }

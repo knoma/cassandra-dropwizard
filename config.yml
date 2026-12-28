@@ -35,6 +35,13 @@ cassandra:
   type: basic
   requestOptionsFactory:
     requestTimeout: 2s
+  # If a replica hasn't answered an idempotent query (our reads) after 100ms, also ask the next replica and use the
+  # first answer: trims tail latency when one node is slow. Writes aren't marked idempotent, so they never speculate.
+  # On a single-node cluster there is no other replica, so s0.nodes.*.speculative-executions stays at 0.
+  speculativeExecutionPolicy:
+    type: constant
+    delay: 100ms
+    maxSpeculativeExecutions: 2
   # The driver's own metrics, published in Dropwizard's registry (/metrics) as s0.<metric> and
   # s0.nodes.<host:port>.<metric>. All available names: advanced.metrics.session.enabled / .node.enabled in the
   # driver's reference.conf (inside java-driver-core.jar).
@@ -45,6 +52,9 @@ cassandra:
     - cql-client-timeouts
     - bytes-sent
     - bytes-received
+    - throttling.delay
+    - throttling.queue-size
+    - throttling.errors
   nodeMetrics:
     - pool.open-connections
     - pool.in-flight
@@ -54,6 +64,7 @@ cassandra:
     - errors.request.unavailables
     - errors.request.others
     - retries.total
+    - speculative-executions
   contactPoints:
     - host: ${CASSANDRA_HOST:-localhost}
       port: ${CASSANDRA_PORT:-9042}

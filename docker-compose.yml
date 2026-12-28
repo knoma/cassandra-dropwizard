@@ -26,6 +26,7 @@ services:
       CASSANDRA_PORT: 9042
     volumes:
       - ./cassandra_init.sh:/init.sh:ro
+      - ./src/main/resources/cql/db.cql:/db.cql:ro
     entrypoint: ["sh", "-e", "/init.sh"]
     networks:
       - app-network
@@ -43,7 +44,7 @@ services:
       ADMIN_BIND_HOST: 0.0.0.0  # publish the admin port (9001); it is loopback-only by default
       # Plain-text logs. For JSON logs (log shippers), add docker-compose.json-logs.yml:
       #   docker compose -f docker-compose.yml -f docker-compose.json-logs.yml up -d
-      APP_JVM_OPTIONS: -Xms128M -Xmx128M -XX:+DisableExplicitGC
+      APP_JVM_OPTIONS: -Xms128M -Xmx128M -XX:+DisableExplicitGC -XX:+UseCompactObjectHeaders
     ports:
       - "9000:9000"  # HTTP port
       - "9001:9001"  # Admin port

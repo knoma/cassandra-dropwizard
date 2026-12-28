@@ -73,6 +73,7 @@ tasks.named<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>("
 
 application {
     mainClass.set("com.knoma.web.WebApp")
+    applicationDefaultJvmArgs = listOf("-XX:+UseCompactObjectHeaders") // ./gradlew run, same as Docker
 }
 
 tasks.withType<JavaCompile> {
@@ -81,7 +82,10 @@ tasks.withType<JavaCompile> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    jvmArgs("--enable-native-access=ALL-UNNAMED") // same as the jar's Enable-Native-Access manifest attribute
+    jvmArgs(
+        "--enable-native-access=ALL-UNNAMED", // same as the jar's Enable-Native-Access manifest attribute
+        "-XX:+UseCompactObjectHeaders",       // test with the same object layout the Docker image runs
+    )
 }
 
 jacoco {
