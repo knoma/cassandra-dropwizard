@@ -35,7 +35,7 @@ call POST "$BASE/person?ttlSeconds=60" -H 'Content-Type: application/json' -d "$
 step "GET one person"
 call GET "$BASE/person/$ID"
 
-step "Bulk import from NDJSON (Gatherers.mapConcurrent, 16 writes in flight)"
+step "Bulk import from NDJSON: Gatherers.mapConcurrent runs up to 16 writes at once (this file has 6 rows)"
 call POST "$BASE/person/import" -H 'Content-Type: application/x-ndjson' --data-binary "@$HERE/persons.ndjson"
 
 step "Import with a bad line: 400 naming the line, nothing written"
