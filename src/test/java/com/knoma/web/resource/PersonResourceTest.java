@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -104,7 +105,7 @@ public class PersonResourceTest {
     }
 
     private static long count() {
-        return given().accept(ContentType.JSON)
+        return given().accept(ContentType.JSON).queryParam("fresh", true)
                 .when().get("/person/count")
                 .then().statusCode(200)
                 .extract().jsonPath().getLong("count");
@@ -280,6 +281,121 @@ public class PersonResourceTest {
 
         assertThat(seen, hasItems(created.toArray(String[]::new)));
         assertThat(pages, greaterThanOrEqualTo(3));
+    }
+
+    @Test
+    public void batchLookupReturnsFoundPersonsInOrderAndMissingIds() {
+        Person first = createTestPerson();
+        Person second = createTestPerson();
+        UUID unknown = UUID.randomUUID();
+
+        given().accept(ContentType.JSON)
+                .queryParam("ids", second.id() + "," + unknown + ", " + first.id() + "," + second.id())
+                .when().get("/person")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body("items.id", contains(second.id().toString(), first.id().toString()))
+                .body("missing", contains(unknown.toString()));
+    }
+
+    @Test
+    public void batchLookupRejectsBadIds() {
+        given().when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", containsString("ids is required"));
+
+        given().queryParam("ids", UUID.randomUUID() + ",not-a-uuid")
+                .when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", is("Invalid id: not-a-uuid"));
+
+        String tooMany = String.join(",", IntStream.range(0, PersonResource.MAX_BATCH_IDS + 1)
+                .mapToObj(i -> UUID.randomUUID().toString()).toList());
+        given().queryParam("ids", tooMany)
+                .when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", containsString("At most"));
+    }
+
+    @Test
+    public void exportStreamsEveryPersonAsNdjson() {
+        Set<String> created = new HashSet<>();
+        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().id().toString()));
+        long expectedRows = count();
+
+        // pageSize=2 makes the export stream several Cassandra pages.
+        var response = given().queryParam("pageSize", 2)
+                .when().get("/person/export")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .contentType(PersonExportResource.NDJSON)
+                .extract();
+
+        List<String> lines = response.body().asString().lines().toList();
+        Set<String> ids = new HashSet<>();
+        for (String line : lines) {
+            ids.add(JsonPath.from(line).getString("id")); // every line is a complete JSON object
+        }
+        assertThat((long) lines.size(), is(expectedRows));
+        assertThat(ids.size(), is(lines.size()));
+        assertThat(ids, hasItems(created.toArray(String[]::new)));
+    }
+
+    @Test
+    public void exportRejectsOutOfRangePageSize() {
+        given().queryParam("pageSize", 0)
+                .when().get("/person/export")
+                .then().log().ifValidationFails()
+                .statusCode(400)
+                .contentType(ContentType.JSON)
+                .body("message", containsString("pageSize"));
+    }
+
+    @Test
+    public void cachedCountIsTheLastRefresh() {
+        createTestPerson();
+        JsonPath fresh = given().queryParam("fresh", true).when().get("/person/count")
+                .then().statusCode(200).extract().jsonPath();
+        JsonPath cached = given().when().get("/person/count")
+                .then().statusCode(200).extract().jsonPath();
+
+        assertThat(cached.getLong("count"), is(fresh.getLong("count")));
+        assertThat(cached.getString("asOf"), is(fresh.getString("asOf")));
+        assertThat(java.time.Instant.parse(cached.getString("asOf")), is(notNullValue()));
+    }
+
+    @Test
+    public void metricsExposeCountGaugeAndInstrumentedExecutors() {
+        long rows = count(); // also refreshes the gauge
+        given().when().get("/person/" + createTestPerson().id()).then().statusCode(200);
+
+        JsonPath metrics = given().port(RULE.getAdminPort()).when().get("/metrics")
+                .then().log().ifValidationFails().statusCode(200).extract().jsonPath();
+
+        assertThat(metrics.getLong("gauges.'persons.count'.value"), is(rows));
+        assertThat(metrics.getLong("meters.'person-responses.completed'.count"), greaterThan(0L));
+        assertThat(metrics.getLong("meters.'person-count-refresh.completed'.count"), greaterThan(0L));
+    }
+
+    @Test
+    public void metricsIncludeCassandraDriverMetrics() {
+        createTestPerson();
+
+        JsonPath metrics = given().port(RULE.getAdminPort()).when().get("/metrics")
+                .then().statusCode(200).extract().jsonPath();
+
+        assertThat(metrics.getLong("timers.'s0.cql-requests'.count"), greaterThan(0L));
+        assertThat(metrics.getInt("gauges.'s0.connected-nodes'.value"), greaterThan(0));
+        Map<String, Object> gauges = metrics.getMap("gauges");
+        assertThat(gauges.keySet(), hasItem(allOf(startsWith("s0.nodes."), endsWith(".pool.open-connections"))));
+    }
+
+    @Test
+    public void refreshTaskRecountsOnTheAdminPort() {
+        long rows = count();
+
+        given().port(RULE.getAdminPort())
+                .when().post("/tasks/refresh-person-count")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body(startsWith("count=" + rows + " asOf="));
     }
 
     @Test

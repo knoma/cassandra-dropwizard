@@ -1,18 +1,16 @@
 package com.knoma.web;
 
+import com.codahale.metrics.InstrumentedExecutorService;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
-import com.google.inject.name.Named;
+import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.config.WebConfig;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.dao.PersonMapperBuilder;
-import com.knoma.web.resource.PersonResource;
 import io.dropwizard.cassandra.CassandraBundle;
 import io.dropwizard.jersey.jackson.JsonProcessingExceptionMapper;
 import ru.vyarus.dropwizard.guice.module.support.DropwizardAwareModule;
-
-import java.util.concurrent.Executor;
 
 public class MainModule extends DropwizardAwareModule<WebConfig> {
 
@@ -43,11 +41,15 @@ public class MainModule extends DropwizardAwareModule<WebConfig> {
         return new PersonMapperBuilder(session).build().personDao(KEYSPACE, PERSON_TABLE);
     }
 
-    /** One virtual thread per response; Dropwizard shuts the executor down with the application. */
+    /** Responses finish on virtual threads; Dropwizard shuts the executor down with the application. */
     @Provides
     @Singleton
-    @Named(PersonResource.RESPONSE_EXECUTOR)
-    public Executor provideResponseExecutor() {
-        return environment().lifecycle().virtualExecutorService(PersonResource.RESPONSE_EXECUTOR);
+    public AsyncCompletion provideAsyncCompletion() {
+        // Instrumented: submitted/running/completed and task durations appear in /metrics as person-responses.*
+        return new AsyncCompletion(
+                new InstrumentedExecutorService(
+                        environment().lifecycle().virtualExecutorService(AsyncCompletion.RESPONSE_EXECUTOR),
+                        environment().metrics(), AsyncCompletion.RESPONSE_EXECUTOR),
+                configuration().getRequestDeadline().toJavaDuration());
     }
 }

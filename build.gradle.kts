@@ -26,6 +26,7 @@ val builtBy = InetAddress.getLocalHost().hostName
 
 dependencies {
     implementation("io.dropwizard:dropwizard-core:${property("dropwizard")}")
+    implementation("io.dropwizard:dropwizard-json-logging:${property("dropwizard")}") // layout types json / access-json
     implementation("io.dropwizard.modules:dropwizard-cassandra:${property("dropwizardModule")}")
     implementation("org.apache.cassandra:java-driver-mapper-runtime:${property("cassandraDriver")}")
     annotationProcessor("org.apache.cassandra:java-driver-mapper-processor:${property("cassandraDriver")}")
@@ -80,6 +81,7 @@ tasks.withType<JavaCompile> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED") // same as the jar's Enable-Native-Access manifest attribute
 }
 
 jacoco {
@@ -134,6 +136,8 @@ tasks.named<ShadowJar>("shadowJar") {
         attributes["Built-By"] = builtBy
         attributes["Created-By"] = "Gradle " + gradle.gradleVersion
         attributes["Main-Class"] = application.mainClass.get()
+        // The driver loads native code (jnr/jffi); JDK 24+ warns unless the executable jar opts in.
+        attributes["Enable-Native-Access"] = "ALL-UNNAMED"
     }
 }
 
