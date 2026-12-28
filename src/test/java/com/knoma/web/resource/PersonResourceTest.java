@@ -11,8 +11,9 @@ import io.restassured.http.ContentType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.testcontainers.containers.CassandraContainer;
+import org.testcontainers.cassandra.CassandraContainer;
 
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.UUID;
 
@@ -22,22 +23,33 @@ import static org.hamcrest.Matchers.*;
 @ExtendWith(DropwizardExtensionsSupport.class)
 public class PersonResourceTest {
 
-    @SuppressWarnings("resource")
-    static CassandraContainer<?> cassandra = new CassandraContainer<>("cassandra:latest")
-            .withStartupTimeout(Duration.ofMinutes(2))
-            .withInitScript("cql/db.cql");
+    /**
+     * Uses an already-running Cassandra when CASSANDRA_HOST is set (e.g. started via docker compose,
+     * schema created by cassandra-init); otherwise starts a throwaway one with Testcontainers.
+     */
+    private static final InetSocketAddress CASSANDRA = cassandraContactPoint();
 
-    static {
+    @SuppressWarnings("resource")
+    private static InetSocketAddress cassandraContactPoint() {
+        String host = System.getenv("CASSANDRA_HOST");
+        if (host != null && !host.isBlank()) {
+            String port = System.getenv().getOrDefault("CASSANDRA_PORT", "9042");
+            return InetSocketAddress.createUnresolved(host, Integer.parseInt(port));
+        }
+        CassandraContainer cassandra = new CassandraContainer("cassandra:latest")
+                .withStartupTimeout(Duration.ofMinutes(2))
+                .withInitScript("cql/db.cql");
         cassandra.start();
+        return cassandra.getContactPoint();
     }
 
     public static final DropwizardAppExtension<WebConfig> RULE =
             new DropwizardAppExtension<>(
                     WebApp.class,
-                    "config.yml", // Assuming this configuration file path is correct
+                    "config.yml",
                     ConfigOverride.config("server.applicationConnectors[0].port", "0"),
-                    ConfigOverride.config("cassandra.contactPoints[0].host", cassandra.getContactPoint().getHostName()),
-                    ConfigOverride.config("cassandra.contactPoints[0].port", String.valueOf(cassandra.getContactPoint().getPort()))
+                    ConfigOverride.config("cassandra.contactPoints[0].host", CASSANDRA.getHostString()),
+                    ConfigOverride.config("cassandra.contactPoints[0].port", String.valueOf(CASSANDRA.getPort()))
             );
 
     @BeforeAll

@@ -8,8 +8,8 @@ plugins {
     java
     application
     groovy
-    id("com.gradleup.shadow") version "9.3.0"
-    id("com.github.ben-manes.versions") version "0.53.0"
+    id("com.gradleup.shadow") version "9.6.1"
+    id("io.github.ben-manes.versions") version "0.67.0"
 }
 
 repositories {
@@ -28,20 +28,33 @@ dependencies {
     implementation("io.dropwizard.modules:dropwizard-cassandra:${property("dropwizardModule")}")
     implementation("com.datastax.oss:java-driver-mapper-runtime:${property("cassandraDriver")}")
     annotationProcessor("com.datastax.oss:java-driver-mapper-processor:${property("cassandraDriver")}")
-    implementation("org.lz4:lz4-java:1.8.0")
-    implementation(platform("ru.vyarus.guicey:guicey-bom:8.0.0"))
+    implementation("at.yawk.lz4:lz4-java:1.17.1")
+    implementation(platform("ru.vyarus.guicey:guicey-bom:8.0.2"))
 
     implementation ("ru.vyarus:dropwizard-guicey")
     testImplementation("io.dropwizard:dropwizard-testing:${property("dropwizard")}")
     testImplementation("org.hamcrest:hamcrest:${property("hamcrest")}")
     testImplementation("io.rest-assured:rest-assured:${property("restAssured")}")
+    testImplementation("io.rest-assured:json-path-gpath:${property("restAssured")}") // REST Assured 7+: path engine is separate
     testImplementation(platform("org.junit:junit-bom:${property("junit")}"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testImplementation("org.testcontainers:testcontainers-cassandra:2.0.2")
+    testImplementation("org.testcontainers:testcontainers-cassandra:2.0.5")
 
     // Add JUnit Vintage engine if you have JUnit 3 or 4 tests you want to run
     // testRuntimeOnly("org.junit.vintage:junit-vintage-engine") // Uncomment if needed
+}
+
+// org.lz4:lz4-java is unmaintained (CVE-2025-12183, CVE-2025-66566); the Cassandra driver pulls it in
+// transitively, so redirect it to the maintained drop-in fork (same net.jpountz packages).
+configurations.all {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.lz4:lz4-java")).using(module("at.yawk.lz4:lz4-java:1.17.1"))
+    }
+}
+
+tasks.named<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>("dependencyUpdates") {
+    rejectVersionIf { candidate.version.contains(Regex("(?i)(alpha|beta|rc|cr|m\\d+|milestone|preview|snapshot)")) }
 }
 
 application {
