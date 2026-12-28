@@ -33,6 +33,10 @@ public interface PersonDAO {
     @Insert
     CompletionStage<Void> save(Person person);
 
+    /** Upsert that expires after {@code ttl} seconds ({@code USING TTL}); 0 means never. Used by the bulk import. */
+    @Insert(ttl = ":ttl")
+    CompletionStage<Void> saveWithTtl(Person person, int ttl);
+
     /**
      * Create-only insert: a lightweight transaction ({@code INSERT ... IF NOT EXISTS}, Paxos under the hood).
      * Completes with {@code false} when a row with this id already exists, which is left unchanged.

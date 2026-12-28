@@ -474,6 +474,45 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void importWithTtlWritesRowsThatExpire() throws InterruptedException {
+        UUID id = UUID.randomUUID();
+        createdIds.add(id);
+        String ndjson = "{\"id\":\"" + id + "\",\"firstName\":\"Expiring\"}\n";
+
+        given().contentType(PersonExportResource.NDJSON).body(ndjson.getBytes(StandardCharsets.UTF_8))
+                .queryParam("ttlSeconds", 2)
+                .when().post("/person/import")
+                .then().log().ifValidationFails()
+                .statusCode(200).body("imported", is(1));
+        given().when().get("/person/{id}", id).then().statusCode(200);
+
+        Thread.sleep(3_000);
+        given().when().get("/person/{id}", id).then().statusCode(404);
+    }
+
+    @Test
+    public void importRejectsOutOfRangeTtl() {
+        given().contentType(PersonExportResource.NDJSON)
+                .body("{\"id\":\"%s\"}".formatted(UUID.randomUUID()).getBytes(StandardCharsets.UTF_8))
+                .queryParam("ttlSeconds", -1)
+                .when().post("/person/import")
+                .then().statusCode(400).body("message", startsWith("ttlSeconds must be between"));
+    }
+
+    @Test
+    public void exportsCountTheRowsTheyWrite() {
+        var rows = RULE.getEnvironment().metrics().meter(PersonExportResource.ROWS_METER);
+        long before = rows.getCount();
+
+        int paged = given().when().get("/person/export").then().statusCode(200)
+                .extract().asString().split("\n", -1).length - 1;
+        int reactive = given().when().get("/person/export/reactive").then().statusCode(200)
+                .extract().asString().split("\n", -1).length - 1;
+
+        assertThat(rows.getCount() - before, is((long) paged + reactive));
+    }
+
+    @Test
     public void importRejectsABadLineAndWritesNothing() {
         UUID first = UUID.randomUUID();
         createdIds.add(first);

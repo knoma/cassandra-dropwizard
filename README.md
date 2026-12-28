@@ -87,7 +87,7 @@ flowchart LR
 | `GET` | `/person/search?lastName=…[&limit&pageToken]` | by last name, case-insensitive | `200` |
 | `GET` | `/person/export[?pageSize]` | everyone, as NDJSON | `200` |
 | `GET` | `/person/export/reactive[?window]` | everyone, as NDJSON, via Reactive Streams | `200` |
-| `POST` | `/person/import` | upsert persons from NDJSON | `200` |
+| `POST` | `/person/import[?ttlSeconds=N]` | upsert persons from NDJSON, optionally expiring | `200` |
 | `GET` | `/person/count[?fresh=true]` | number of persons | `200` |
 
 A person is `{"id": "<uuid>", "firstName": "…", "lastName": "…", "email": "…"}`. Only `id` is required, and `email`
@@ -143,7 +143,8 @@ curl -XPOST localhost:9000/person/import -H 'Content-Type: application/x-ndjson'
 ```
 
 The import takes up to 10,000 lines and validates all of them before writing any. A bad line gives `400` with
-`Line N: …`, and nothing is written. Rows are upserted, so you can safely re-run an import.
+`Line N: …`, and nothing is written. Rows are upserted, so you can safely re-run an import. `?ttlSeconds=N` makes
+every imported row expire after N seconds, which is handy for demo data.
 
 ### Count
 
@@ -222,7 +223,10 @@ would take one at a time.
 
 `/person/export/reactive` subscribes to the driver's `MappedReactiveResultSet` (a Reactive Streams `Publisher`).
 [`BlockingSubscriber`](src/main/java/com/knoma/web/async/BlockingSubscriber.java) never has more than `window` rows
-requested, so a slow client slows down the reads from Cassandra instead of filling memory.
+requested, so the app holds at most one window plus the driver's current page (5000 rows) in memory, however large
+the table. A slow client slows down the reads from Cassandra once the TCP buffers between it and the app are full.
+Those buffers grow to several MB, so a small export (20,000 rows is about 2.5 MB) is read from Cassandra in under a
+second even when the client takes much longer to download it.
 
 ```mermaid
 sequenceDiagram
@@ -242,6 +246,33 @@ sequenceDiagram
 
 The paged `/person/export` reaches the same result with plain blocking code: it fetches one page at a time on the
 request's virtual thread.
+
+Both exports count the rows they read from Cassandra and write in the `person-export.rows` meter (admin
+`/metrics`). Three ways to see the backpressure:
+
+- [`examples/backpressure.sh`](examples/backpressure.sh) imports 100,000 rows that expire after 15 minutes, then
+  downloads the reactive export with a rate-limited curl. Every second it prints the client's row count next to the
+  server's: the server stays a roughly constant distance ahead (the TCP buffers) instead of racing to the end.
+  ```shell
+  ./examples/backpressure.sh                    # ROWS, RATE (curl --limit-rate), TTL, BASE, ADMIN to change it
+  ```
+  ```
+   time     client rows     server rows        ahead
+      1s            4683           19605        14922
+      5s           24812           47872        23060
+     10s           50429           76800        26371
+     14s           69643           98816        29173
+     15s           75133          100002        24869
+     21s          100002          100002            0
+  ```
+- [`examples/ReactiveClient.java`](examples/ReactiveClient.java) is reactive on both ends: it reads the same export
+  with the JDK's own Reactive Streams interfaces (`java.util.concurrent.Flow`), asking for a fixed number of lines
+  every 100ms, and prints the same comparison. Run it after `backpressure.sh` has loaded the rows:
+  ```shell
+  java examples/ReactiveClient.java 5000        # rows per second
+  ```
+- [`BlockingSubscriberTest`](src/test/java/com/knoma/web/async/BlockingSubscriberTest.java) checks the bound itself:
+  never more than `window` rows requested ahead of the writer.
 
 ### Background count
 
@@ -309,8 +340,10 @@ flowchart LR
   of image. The cache only applies if the JVM matches the training run, so compact headers and the cache are set in
   `ENTRYPOINT`, where overriding `JDK_JAVA_OPTIONS` can't change them. With a heap over 32 GB the JVM can't use the
   cache; it logs a warning and starts normally.
-- **Heap**: `-XX:MaxRAMPercentage=75` sizes the heap from the container's memory limit (compose sets 512m).
-  Override `JDK_JAVA_OPTIONS` for other JVM flags.
+- **Heap**: `-XX:MaxRAMPercentage=50` sizes the heap from the container's memory limit (compose sets 768m). Not the
+  usual 75%: about 240 MB of this app's memory is outside the heap (AOT cache, code cache, metaspace, thread stacks,
+  Netty buffers). Under bulk imports the heap fills up, and the container peaked at 605 MB with a 371 MB heap; 75%
+  of 512m got it OOM-killed. Override `JDK_JAVA_OPTIONS` for other JVM flags.
 - **Runs as a non-root user**, with a `HEALTHCHECK` on the admin port.
 - **Build time**: the first build downloads the base images, Gradle and every dependency (a couple of minutes).
   After that, a cache mount keeps Gradle's downloads, and only changes to `src/main` or the build files rerun Gradle;
@@ -350,6 +383,7 @@ Metrics worth knowing:
 | Metric | What |
 |---|---|
 | `persons.count` | the background count |
+| `person-export.rows` | rows the exports have read from Cassandra and written |
 | `person-responses.*`, `person-count-refresh.*` | the app's executors |
 | `s0.cql-requests`, `s0.cql-client-timeouts` | driver request latency and timeouts |
 | `s0.throttling.delay`, `.queue-size`, `.errors` | the request throttler |
@@ -418,6 +452,8 @@ src/main/resources/
   application.conf               driver settings (throttler, execution profiles)
 examples/
   demo.sh                        calls every endpoint
+  backpressure.sh                makes the reactive export's backpressure visible
+  ReactiveClient.java            a Flow-based (Reactive Streams) client for the export
   persons.ndjson                 sample import data
   CompactHeaders.java            compact object header measurement
 ```

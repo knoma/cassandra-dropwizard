@@ -38,6 +38,11 @@ public class PersonBatchLookupTest {
         }
 
         @Override
+        public CompletionStage<Void> saveWithTtl(Person person, int ttl) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public CompletionStage<Boolean> createIfAbsent(Person person, int ttl) {
             throw new UnsupportedOperationException();
         }

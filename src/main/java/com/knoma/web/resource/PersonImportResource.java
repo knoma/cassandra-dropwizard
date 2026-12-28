@@ -12,9 +12,11 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 
 import java.io.BufferedReader;
@@ -38,6 +40,7 @@ import java.util.stream.Gatherers;
  *   {@code GET /person?ids=...}, which solves "many requests at once" with {@code CompletableFuture.allOf}.</li>
  *   <li>Writes are upserts, so re-running an import is safe. If Cassandra fails part-way, the writes already done
  *   stay done (503); re-run the import.</li>
+ *   <li>{@code ?ttlSeconds=N} makes every imported row expire after N seconds, which suits demo and test data.</li>
  * </ul>
  * This method is synchronous: it runs on Jetty's request thread, which is a virtual thread
  * ({@code server.enableVirtualThreads}), so blocking here is cheap.
@@ -62,11 +65,16 @@ public class PersonImportResource {
     @Timed
     @Consumes(PersonExportResource.NDJSON)
     @Produces(MediaType.APPLICATION_JSON)
-    public Map<String, Integer> importPersons(InputStream body) throws IOException {
+    public Map<String, Integer> importPersons(
+            InputStream body, @QueryParam("ttlSeconds") @DefaultValue("0") int ttlSeconds) throws IOException {
+        if (ttlSeconds < 0 || ttlSeconds > PersonResource.MAX_TTL_SECONDS) {
+            throw new BadRequestException("ttlSeconds must be between 0 and " + PersonResource.MAX_TTL_SECONDS);
+        }
         List<Person> persons = parseAndValidate(body);
         long imported = persons.stream()
                 .gather(Gatherers.mapConcurrent(CONCURRENCY, person -> {
-                    dao.save(person).toCompletableFuture().join(); // blocking is fine on a virtual thread
+                    // blocking is fine on a virtual thread
+                    dao.saveWithTtl(person, ttlSeconds).toCompletableFuture().join();
                     return person.id();
                 }))
                 .count();

@@ -31,8 +31,11 @@ RUN CASSANDRA_HOST=127.0.0.1 CASSANDRA_PORT=1 \
 USER 10001
 
 EXPOSE 9000 9001
-# Heap follows the container's memory limit; override JDK_JAVA_OPTIONS for other JVM flags.
-ENV JDK_JAVA_OPTIONS="-XX:MaxRAMPercentage=75"
+# Heap follows the container's memory limit. 50%, not the usual 75%: about 240 MB of this app's memory is outside
+# the heap (AOT cache, code cache, metaspace, thread stacks, Netty buffers). Measured with compose's 768m limit: a
+# 371 MB heap and 605 MB at peak under bulk imports; 75% of 512m got the container OOM-killed. Override
+# JDK_JAVA_OPTIONS for other JVM flags.
+ENV JDK_JAVA_OPTIONS="-XX:MaxRAMPercentage=50"
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -fsS http://localhost:9001/healthcheck > /dev/null || exit 1
 # -XX:+UseCompactObjectHeaders (JEP 519): 8-byte object headers; must match the training run for the AOT cache.

@@ -95,7 +95,8 @@ public class PersonResourceErrorTest {
                         new AsyncCompletion(completion.responses, DEADLINE)))
                 .addResource(new PersonImportResource(new FailingPersonDao(), Jackson.newObjectMapper()))
                 .addResource(new PersonExportResource(new FailingPersonDao(),
-                        new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper()))
+                        new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper(),
+                        new MetricRegistry()))
                 .addProvider(CassandraExceptionMapper.class)
                 .addProvider(DeadlineExceededMapper.class)
                 .addProvider(CompletionExceptionMapper.class)
@@ -248,6 +249,11 @@ public class PersonResourceErrorTest {
 
         @Override
         public CompletionStage<Void> save(Person person) {
+            return fail();
+        }
+
+        @Override
+        public CompletionStage<Void> saveWithTtl(Person person, int ttl) {
             return fail();
         }
 

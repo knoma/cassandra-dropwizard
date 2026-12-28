@@ -42,7 +42,7 @@ services:
       ADMIN_BIND_HOST: 0.0.0.0  # publish the admin port (9001); it is loopback-only by default
       # Plain-text logs. For JSON logs (log shippers), add docker-compose.json-logs.yml:
       #   docker compose -f docker-compose.yml -f docker-compose.json-logs.yml up -d
-    mem_limit: 512m  # the heap is 75% of this (JDK_JAVA_OPTIONS in the Dockerfile)
+    mem_limit: 768m  # the heap is 50% of this; see JDK_JAVA_OPTIONS in the Dockerfile for why
     ports:
       - "9000:9000"  # HTTP port
       - "9001:9001"  # Admin port
