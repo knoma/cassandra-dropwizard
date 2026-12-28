@@ -1,0 +1,7 @@
+# The image builds the jar itself; keep host build output, IDE files and git history out of the build context.
+.git
+.gradle
+.idea
+build
+*.swp
+examples

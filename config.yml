@@ -18,7 +18,7 @@ server:
       - type: console
 
 # Application and request logs are plain text by default. For log shippers, switch both to JSON without editing this
-# file, through Dropwizard's -Ddw.<path> overrides (docker-compose.yml does this via APP_JVM_OPTIONS):
+# file, through Dropwizard's -Ddw.<path> overrides (docker-compose.json-logs.yml does this via JDK_JAVA_OPTIONS):
 #   -Ddw.logging.appenders[0].layout.type=json -Ddw.server.requestLog.appenders[0].layout.type=access-json
 logging:
   appenders:
