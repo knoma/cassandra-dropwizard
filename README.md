@@ -256,6 +256,15 @@ Both exports count the rows they read from Cassandra and write in the `person-ex
   ```shell
   ./examples/backpressure.sh                    # ROWS, RATE (curl --limit-rate), TTL, BASE, ADMIN to change it
   ```
+  ```
+   time     client rows     server rows        ahead
+      1s            4683           19605        14922
+      5s           24812           47872        23060
+     10s           50429           76800        26371
+     14s           69643           98816        29173
+     15s           75133          100002        24869
+     21s          100002          100002            0
+  ```
 - [`examples/ReactiveClient.java`](examples/ReactiveClient.java) is reactive on both ends: it reads the same export
   with the JDK's own Reactive Streams interfaces (`java.util.concurrent.Flow`), asking for a fixed number of lines
   every 100ms, and prints the same comparison. Run it after `backpressure.sh` has loaded the rows:
@@ -331,8 +340,10 @@ flowchart LR
   of image. The cache only applies if the JVM matches the training run, so compact headers and the cache are set in
   `ENTRYPOINT`, where overriding `JDK_JAVA_OPTIONS` can't change them. With a heap over 32 GB the JVM can't use the
   cache; it logs a warning and starts normally.
-- **Heap**: `-XX:MaxRAMPercentage=75` sizes the heap from the container's memory limit (compose sets 512m).
-  Override `JDK_JAVA_OPTIONS` for other JVM flags.
+- **Heap**: `-XX:MaxRAMPercentage=50` sizes the heap from the container's memory limit (compose sets 768m). Not the
+  usual 75%: about 240 MB of this app's memory is outside the heap (AOT cache, code cache, metaspace, thread stacks,
+  Netty buffers). Under bulk imports the heap fills up, and the container peaked at 605 MB with a 371 MB heap; 75%
+  of 512m got it OOM-killed. Override `JDK_JAVA_OPTIONS` for other JVM flags.
 - **Runs as a non-root user**, with a `HEALTHCHECK` on the admin port.
 - **Build time**: the first build downloads the base images, Gradle and every dependency (a couple of minutes).
   After that, a cache mount keeps Gradle's downloads, and only changes to `src/main` or the build files rerun Gradle;

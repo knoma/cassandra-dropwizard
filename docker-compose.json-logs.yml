@@ -6,7 +6,7 @@ services:
     environment:
       # JDK_JAVA_OPTIONS is read by the java launcher. Quote options that contain ' (the launcher strips bare quotes).
       JDK_JAVA_OPTIONS: >-
-        -XX:MaxRAMPercentage=75
+        -XX:MaxRAMPercentage=50
         -Ddw.logging.appenders[0].layout.type=json
         "-Ddw.logging.appenders[0].layout.timestampFormat=yyyy-MM-dd'T'HH:mm:ss.SSSXXX"
         -Ddw.server.requestLog.appenders[0].layout.type=access-json
