@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -405,6 +406,45 @@ public class PersonResourceTest {
         assertThat((long) lines.size(), is(expectedRows));
         assertThat(ids.size(), is(lines.size()));
         assertThat(ids, hasItems(created.toArray(String[]::new)));
+    }
+
+    @Test
+    public void importWritesEveryPersonFromNdjson() {
+        List<Person> persons = IntStream.range(0, 3).mapToObj(i -> newPerson(UUID.randomUUID())).toList();
+        persons.forEach(person -> createdIds.add(person.id()));
+        String ndjson = persons.stream()
+                .map(p -> "{\"id\":\"" + p.id() + "\",\"firstName\":\"" + p.firstName() + "\",\"lastName\":\""
+                        + p.lastName() + "\",\"email\":\"" + p.email() + "\"}")
+                .collect(java.util.stream.Collectors.joining("\n"));
+
+        given().contentType(PersonExportResource.NDJSON).body(ndjson.getBytes(StandardCharsets.UTF_8))
+                .when().post("/person/import")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body("imported", is(3));
+
+        persons.forEach(p -> given().when().get("/person/{id}", p.id())
+                .then().statusCode(200).body("email", equalTo(p.email())));
+    }
+
+    @Test
+    public void importRejectsABadLineAndWritesNothing() {
+        UUID first = UUID.randomUUID();
+        createdIds.add(first);
+        String ndjson = "{\"id\":\"" + first + "\",\"firstName\":\"A\"}\n"
+                + "{\"firstName\":\"no id\"}\n";
+
+        given().contentType(PersonExportResource.NDJSON).body(ndjson.getBytes(StandardCharsets.UTF_8))
+                .when().post("/person/import")
+                .then().log().ifValidationFails()
+                .statusCode(400)
+                .body("message", startsWith("Line 2: id"));
+
+        given().when().get("/person/{id}", first).then().statusCode(404);
+
+        given().contentType(PersonExportResource.NDJSON).body("\n\n".getBytes(StandardCharsets.UTF_8))
+                .when().post("/person/import")
+                .then().statusCode(400).body("message", startsWith("No persons"));
     }
 
     @Test

@@ -93,6 +93,7 @@ public class PersonResourceErrorTest {
                 .addResource(new PersonCountResource(new PersonCountMonitor(new FailingPersonDao(),
                         Executors.newSingleThreadScheduledExecutor(), Duration.ofSeconds(30), new MetricRegistry()),
                         new AsyncCompletion(completion.responses, DEADLINE)))
+                .addResource(new PersonImportResource(new FailingPersonDao(), Jackson.newObjectMapper()))
                 .addResource(new PersonExportResource(new FailingPersonDao(),
                         new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper()))
                 .addProvider(CassandraExceptionMapper.class)
@@ -132,6 +133,8 @@ public class PersonResourceErrorTest {
                 resource.target("/person/all").request().get(),
                 resource.target("/person/export").request().get(),
                 resource.target("/person/export/reactive").request().get(),
+                resource.target("/person/import").request().post(Entity.entity(
+                        "{\"id\":\"" + UUID.randomUUID() + "\"}", PersonExportResource.NDJSON)),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
                         .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))),
