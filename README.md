@@ -93,9 +93,9 @@ Errors are JSON: `{"code": <status>, "message": "..."}`, except validation error
    - `person-responses.*` and `person-count-refresh.*`: the app's executors
    - `s0.*` and `s0.nodes.<host:port>.*`: the Cassandra driver's own metrics (requests, timeouts, connection pools)
  - `POST /tasks/refresh-person-count` recounts now.
- - Logs are plain text by default. `docker-compose.yml` switches application and request logs to JSON with
-   Dropwizard config overrides:
-   `-Ddw.logging.appenders[0].layout.type=json -Ddw.server.requestLog.appenders[0].layout.type=access-json`.
+ - Logs are plain text. For log shippers, `docker-compose.json-logs.yml` switches application and request logs to
+   JSON (one object per line, ISO-8601 timestamps) using Dropwizard's `-Ddw.<path>` config overrides:
+   `docker compose -f docker-compose.yml -f docker-compose.json-logs.yml up -d`
 
 ### How the async parts fit together
  - Every endpoint is non-blocking: the DAO returns `CompletionStage`s from the async Cassandra driver.

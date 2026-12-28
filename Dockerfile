@@ -26,4 +26,4 @@ EXPOSE 9000 9001
 
 WORKDIR /opt/app
 
-ENTRYPOINT ["sh","-x","docker_app_start.sh"]
+ENTRYPOINT ["sh","docker_app_start.sh"]

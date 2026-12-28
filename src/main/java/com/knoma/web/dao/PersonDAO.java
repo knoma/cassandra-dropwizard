@@ -6,6 +6,7 @@ import com.datastax.oss.driver.api.mapper.annotations.Delete;
 import com.datastax.oss.driver.api.mapper.annotations.Insert;
 import com.datastax.oss.driver.api.mapper.annotations.Query;
 import com.datastax.oss.driver.api.mapper.annotations.Select;
+import com.datastax.oss.driver.api.mapper.annotations.StatementAttributes;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.knoma.web.pojo.Person;
 
@@ -31,8 +32,12 @@ public interface PersonDAO {
     @Delete(entityClass = Person.class)
     CompletionStage<Void> deleteById(UUID id);
 
-    /** Full-table scan across the cluster; fine for small tables, avoid at scale. */
+    /**
+     * Full-table scan across the cluster. Runs under the {@code full-scan} execution profile (application.conf): a
+     * longer timeout, and no WARN for Cassandra's "aggregation query used without partition key" on every run.
+     */
     @Query("SELECT count(*) FROM ${qualifiedTableId}")
+    @StatementAttributes(executionProfileName = "full-scan")
     CompletionStage<Long> count();
 
     /**
