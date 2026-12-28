@@ -133,6 +133,50 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void postCreatesOnlyWhenTheIdIsFree() {
+        UUID id = UUID.randomUUID();
+        createdIds.add(id);
+        Person original = newPerson(id);
+
+        given().contentType(ContentType.JSON).body(original)
+                .when().post("/person")
+                .then().log().ifValidationFails()
+                .statusCode(201)
+                .header("Location", endsWith("/person/" + id));
+
+        // Same id again: 409, and the existing row is untouched (unlike PUT, which overwrites).
+        given().contentType(ContentType.JSON).body(new Person(id, "Other", "Name", "other@example.com"))
+                .when().post("/person")
+                .then().log().ifValidationFails()
+                .statusCode(409)
+                .body("message", containsString("already exists"));
+
+        given().when().get("/person/{id}", id)
+                .then().statusCode(200).body("firstName", equalTo(original.firstName()));
+    }
+
+    @Test
+    public void postWithTtlCreatesAPersonThatExpires() throws InterruptedException {
+        UUID id = UUID.randomUUID();
+        createdIds.add(id);
+
+        given().contentType(ContentType.JSON).body(newPerson(id)).queryParam("ttlSeconds", 2)
+                .when().post("/person")
+                .then().log().ifValidationFails().statusCode(201);
+        given().when().get("/person/{id}", id).then().statusCode(200);
+
+        Thread.sleep(3_000);
+        given().when().get("/person/{id}", id).then().statusCode(404);
+    }
+
+    @Test
+    public void postRejectsOutOfRangeTtl() {
+        given().contentType(ContentType.JSON).body(newPerson(UUID.randomUUID())).queryParam("ttlSeconds", -1)
+                .when().post("/person")
+                .then().log().ifValidationFails().statusCode(400);
+    }
+
+    @Test
     public void createPersonWithoutIdIsRejected() {
         given()
                 .contentType(ContentType.JSON)

@@ -125,7 +125,9 @@ public class PersonResourceErrorTest {
                 resource.target("/person/export").request().get(),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
-                        .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))))) {
+                        .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))),
+                resource.target("/person").request()
+                        .post(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))))) {
             assertThat(response.getStatus(), is(503));
             assertThat(response.readEntity(ErrorMessage.class).getMessage(), containsString("temporarily unavailable"));
         }
@@ -199,6 +201,11 @@ public class PersonResourceErrorTest {
 
         @Override
         public CompletionStage<Void> save(Person person) {
+            return fail();
+        }
+
+        @Override
+        public CompletionStage<Boolean> createIfAbsent(Person person, int ttl) {
             return fail();
         }
 

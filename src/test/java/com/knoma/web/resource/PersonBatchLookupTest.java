@@ -37,6 +37,11 @@ public class PersonBatchLookupTest {
         }
 
         @Override
+        public CompletionStage<Boolean> createIfAbsent(Person person, int ttl) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public CompletionStage<Void> deleteById(UUID id) {
             throw new UnsupportedOperationException();
         }

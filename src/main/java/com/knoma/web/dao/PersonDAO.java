@@ -28,6 +28,17 @@ public interface PersonDAO {
     @Insert
     CompletionStage<Void> save(Person person);
 
+    /**
+     * Create-only insert: a lightweight transaction ({@code INSERT ... IF NOT EXISTS}, Paxos under the hood).
+     * Completes with {@code false} when a row with this id already exists, which is left unchanged.
+     * {@code ttl} is in seconds; 0 means the row never expires.
+     * <p>
+     * Mixing LWT and plain writes on the same row is a known Cassandra pitfall: a plain write (like {@link #save}) can
+     * race with Paxos and produce surprising results. Use one style per row in production.
+     */
+    @Insert(ifNotExists = true, ttl = ":ttl")
+    CompletionStage<Boolean> createIfAbsent(Person person, int ttl);
+
     /** Idempotent: deleting a missing row is not an error. */
     @Delete(entityClass = Person.class)
     CompletionStage<Void> deleteById(UUID id);
