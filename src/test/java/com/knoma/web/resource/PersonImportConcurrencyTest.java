@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -33,6 +34,11 @@ public class PersonImportConcurrencyTest {
         final AtomicInteger maxInFlight = new AtomicInteger();
         final Set<UUID> saved = ConcurrentHashMap.newKeySet();
         final Set<Boolean> callerIsVirtual = ConcurrentHashMap.newKeySet();
+        private final ExecutorService writes;
+
+        SlowSaveDao(ExecutorService writes) {
+            this.writes = writes;
+        }
 
         @Override
         public CompletionStage<Void> save(Person person) {
@@ -42,7 +48,7 @@ public class PersonImportConcurrencyTest {
                 sleep(20);
                 saved.add(person.id());
                 inFlight.decrementAndGet();
-            }, Executors.newVirtualThreadPerTaskExecutor());
+            }, writes);
         }
 
         private static void sleep(long millis) {
@@ -92,7 +98,13 @@ public class PersonImportConcurrencyTest {
 
     @Test
     public void writesRunConcurrentlyUpToTheLimit() throws Exception {
-        SlowSaveDao dao = new SlowSaveDao();
+        // One executor for all the fake writes (they stand in for the driver's I/O threads), closed when the test ends.
+        try (ExecutorService writes = Executors.newVirtualThreadPerTaskExecutor()) {
+            importAndCheck(new SlowSaveDao(writes));
+        }
+    }
+
+    private static void importAndCheck(SlowSaveDao dao) throws Exception {
         PersonImportResource resource = new PersonImportResource(dao, Jackson.newObjectMapper());
         String ndjson = IntStream.range(0, 64)
                 .mapToObj(i -> "{\"id\":\"" + UUID.randomUUID() + "\",\"firstName\":\"P" + i + "\"}")
