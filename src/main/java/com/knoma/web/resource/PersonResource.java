@@ -80,7 +80,7 @@ public class PersonResource {
     @Consumes(MediaType.APPLICATION_JSON)
     public CompletionStage<Response> addPerson(@NotNull @Valid Person person) {
         return dao.save(person).thenApply(v -> Response
-                .created(UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.getId()))
+                .created(UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.id()))
                 .entity(person)
                 .build());
     }

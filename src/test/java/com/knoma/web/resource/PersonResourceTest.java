@@ -87,7 +87,7 @@ public class PersonResourceTest {
                 .statusCode(201)
                 .header("Location", endsWith("/person/" + id))
                 .body("id", equalTo(id.toString()))
-                .body("firstName", equalTo(person.getFirstName()))
+                .body("firstName", equalTo(person.firstName()))
                 .extract().body().as(Person.class);
     }
 
@@ -106,14 +106,14 @@ public class PersonResourceTest {
     @Test
     public void createPersonIsAnUpsert() {
         Person created = createTestPerson();
-        Person renamed = new Person(created.getId(), "Renamed", created.getLastName(), created.getEmail());
+        Person renamed = new Person(created.id(), "Renamed", created.lastName(), created.email());
 
         given().contentType(ContentType.JSON).body(renamed)
                 .when().put("/person")
                 .then().log().ifValidationFails().statusCode(201);
 
         given().accept(ContentType.JSON)
-                .when().get("/person/{id}", created.getId())
+                .when().get("/person/{id}", created.id())
                 .then().log().ifValidationFails()
                 .statusCode(200)
                 .body("firstName", equalTo("Renamed"));
@@ -175,14 +175,14 @@ public class PersonResourceTest {
         given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/{id}", createdPerson.getId())
+                .get("/person/{id}", createdPerson.id())
                 .then()
                 .log().ifValidationFails()
                 .statusCode(200)
-                .body("id", equalTo(createdPerson.getId().toString()))
-                .body("firstName", equalTo(createdPerson.getFirstName()))
-                .body("lastName", equalTo(createdPerson.getLastName()))
-                .body("email", equalTo(createdPerson.getEmail()));
+                .body("id", equalTo(createdPerson.id().toString()))
+                .body("firstName", equalTo(createdPerson.firstName()))
+                .body("lastName", equalTo(createdPerson.lastName()))
+                .body("email", equalTo(createdPerson.email()));
     }
 
     @Test
@@ -214,15 +214,15 @@ public class PersonResourceTest {
     public void deletePersonSuccess() {
         Person createdPerson = createTestPerson();
 
-        given().when().delete("/person/{id}", createdPerson.getId())
+        given().when().delete("/person/{id}", createdPerson.id())
                 .then().log().ifValidationFails().statusCode(204);
 
         given().accept(ContentType.JSON)
-                .when().get("/person/{id}", createdPerson.getId())
+                .when().get("/person/{id}", createdPerson.id())
                 .then().log().ifValidationFails().statusCode(404);
 
         // Deleting is idempotent.
-        given().when().delete("/person/{id}", createdPerson.getId())
+        given().when().delete("/person/{id}", createdPerson.id())
                 .then().log().ifValidationFails().statusCode(204);
     }
 
@@ -238,14 +238,14 @@ public class PersonResourceTest {
         Person createdPerson = createTestPerson();
         assertThat(count(), is(before + 1));
 
-        given().when().delete("/person/{id}", createdPerson.getId()).then().statusCode(204);
+        given().when().delete("/person/{id}", createdPerson.id()).then().statusCode(204);
         assertThat(count(), is(before));
     }
 
     @Test
     public void getAllPagesThroughEveryPerson() {
         Set<String> created = new HashSet<>();
-        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().getId().toString()));
+        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().id().toString()));
 
         int pageSize = 2;
         Set<String> seen = new HashSet<>();

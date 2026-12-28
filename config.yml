@@ -2,6 +2,8 @@ version: 0.0.1
 
 # Change default server ports
 server:
+  # Jetty serves requests on virtual threads (JDK 21+; since JDK 24 synchronized no longer pins them).
+  enableVirtualThreads: true
   applicationConnectors:
     - type: http
       port: 9000
