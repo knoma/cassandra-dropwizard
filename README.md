@@ -54,9 +54,23 @@ curl -v "localhost:9000/person/all?limit=50"
 curl -v "localhost:9000/person/all?limit=50&pageToken=<nextPageToken>"
 ```
 
-Count persons. This scans the whole table, so avoid it on large tables.
+Get several persons at once (up to 100 ids). The reads run in parallel. The response is
+`{"items": [...], "missing": [...]}`, with items in the order requested.
+```shell script
+curl -v "localhost:9000/person?ids=66992983-af17-43ad-9fc9-b9a654a42d36,1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+```
+
+Export every person as NDJSON (one JSON object per line). It streams a page at a time, so memory stays flat
+however large the table is.
+```shell script
+curl -sN "localhost:9000/person/export" > persons.ndjson
+```
+
+Count persons. The count is refreshed in the background every 30s; `asOf` says when it was taken.
+`?fresh=true` counts now, which scans the whole table.
 ```shell script
 curl -v "localhost:9000/person/count"
+curl -v "localhost:9000/person/count?fresh=true"
 ```
 
 Delete a person. Returns `204`, including when the person doesn't exist.
@@ -69,5 +83,23 @@ Errors are JSON: `{"code": <status>, "message": "..."}`, except validation error
  - `400`: malformed JSON, out-of-range `limit`, or a `pageToken` that wasn't issued by this service
  - `404`: unknown person, or an `id` that isn't a UUID
  - `422`: a body that fails validation (missing `id`, invalid `email`)
- - `503`: Cassandra is unreachable, overloaded or short of replicas; retry later
+ - `503` (with `Retry-After`): Cassandra is unreachable, overloaded or short of replicas, or the request ran past
+   its deadline (`requestDeadline`, 3s); retry later
  - `500`: anything else (logged with an error ID that is also included in the response)
+
+### Operations (admin port 9001)
+ - `GET /metrics` includes:
+   - `persons.count`: the background count
+   - `person-responses.*` and `person-count-refresh.*`: the app's executors
+   - `s0.*` and `s0.nodes.<host:port>.*`: the Cassandra driver's own metrics (requests, timeouts, connection pools)
+ - `POST /tasks/refresh-person-count` recounts now.
+ - Logs are plain text by default. `docker-compose.yml` switches application and request logs to JSON with
+   Dropwizard config overrides:
+   `-Ddw.logging.appenders[0].layout.type=json -Ddw.server.requestLog.appenders[0].layout.type=access-json`.
+
+### How the async parts fit together
+ - Every endpoint is non-blocking: the DAO returns `CompletionStage`s from the async Cassandra driver.
+ - `AsyncCompletion` bounds each request by its deadline, then moves completion off the driver's I/O threads onto
+   a virtual thread, so serializing a response never stalls other Cassandra requests.
+ - Jetty serves requests on virtual threads (`server.enableVirtualThreads`), which is why the export can use plain
+   blocking code to wait for each page.
