@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -128,13 +127,6 @@ public class PersonResource {
                 .created(UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.id()))
                 .entity(person)
                 .build());
-    }
-
-    @GET
-    @Timed
-    @Path("/count")
-    public CompletionStage<Map<String, Long>> getPersonCount() {
-        return async.complete(dao.count()).thenApply(count -> Map.of("count", count));
     }
 
     /** Comma-separated UUIDs, de-duplicated in order; 400 when missing, malformed or over the limit. */

@@ -17,6 +17,9 @@ server:
 # slow query surfaces as the driver's own timeout and the deadline catches multi-query requests and hangs.
 requestDeadline: ${REQUEST_DEADLINE:-3s}
 
+# How often the person count (GET /person/count, gauge persons.count) is recounted in the background.
+personCountRefresh: 30s
+
 cassandra:
   type: basic
   requestOptionsFactory:

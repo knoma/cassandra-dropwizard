@@ -1,5 +1,6 @@
 package com.knoma.web.resource;
 
+import com.codahale.metrics.MetricRegistry;
 import com.datastax.oss.driver.api.core.DefaultConsistencyLevel;
 import com.datastax.oss.driver.api.core.DriverTimeoutException;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
@@ -12,6 +13,7 @@ import com.datastax.oss.driver.api.core.servererrors.UnavailableException;
 import com.datastax.oss.driver.api.core.servererrors.WriteTimeoutException;
 import com.datastax.oss.driver.api.core.servererrors.WriteType;
 import com.knoma.web.async.AsyncCompletion;
+import com.knoma.web.count.PersonCountMonitor;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.errors.CassandraExceptionMapper;
 import com.knoma.web.errors.CompletionExceptionMapper;
@@ -37,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
@@ -80,6 +83,9 @@ public class PersonResourceErrorTest {
         return ResourceExtension.builder()
                 .setTestContainerFactory(new GrizzlyTestContainerFactory())
                 .addResource(new PersonResource(new FailingPersonDao(), new AsyncCompletion(completion.responses, DEADLINE)))
+                .addResource(new PersonCountResource(new PersonCountMonitor(new FailingPersonDao(),
+                        Executors.newSingleThreadScheduledExecutor(), Duration.ofSeconds(30), new MetricRegistry()),
+                        new AsyncCompletion(completion.responses, DEADLINE)))
                 .addResource(new PersonExportResource(new FailingPersonDao(),
                         new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper()))
                 .addProvider(CassandraExceptionMapper.class)
@@ -113,6 +119,7 @@ public class PersonResourceErrorTest {
         for (Response response : List.of(
                 resource.target("/person/" + UUID.randomUUID()).request().get(),
                 resource.target("/person/count").request().get(),
+                resource.target("/person/count").queryParam("fresh", true).request().get(),
                 resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
                 resource.target("/person/export").request().get(),

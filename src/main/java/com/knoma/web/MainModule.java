@@ -1,5 +1,6 @@
 package com.knoma.web;
 
+import com.codahale.metrics.InstrumentedExecutorService;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
@@ -44,8 +45,11 @@ public class MainModule extends DropwizardAwareModule<WebConfig> {
     @Provides
     @Singleton
     public AsyncCompletion provideAsyncCompletion() {
+        // Instrumented: submitted/running/completed and task durations appear in /metrics as person-responses.*
         return new AsyncCompletion(
-                environment().lifecycle().virtualExecutorService(AsyncCompletion.RESPONSE_EXECUTOR),
+                new InstrumentedExecutorService(
+                        environment().lifecycle().virtualExecutorService(AsyncCompletion.RESPONSE_EXECUTOR),
+                        environment().metrics(), AsyncCompletion.RESPONSE_EXECUTOR),
                 configuration().getRequestDeadline().toJavaDuration());
     }
 }
