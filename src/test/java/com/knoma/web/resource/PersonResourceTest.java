@@ -9,6 +9,7 @@ import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +17,7 @@ import org.testcontainers.cassandra.CassandraContainer;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -28,7 +30,8 @@ import static org.hamcrest.Matchers.*;
 
 /**
  * End-to-end tests against a real Cassandra. Tests never truncate the table (an external Cassandra may hold
- * dev data), so they only assert on rows they create themselves and on before/after count differences.
+ * dev data), so they only assert on rows they create themselves and on before/after count differences, and they
+ * delete every row they create.
  */
 @ExtendWith(DropwizardExtensionsSupport.class)
 public class PersonResourceTest {
@@ -73,8 +76,17 @@ public class PersonResourceTest {
         return new Person(id, "TestName", "TestLast", "test." + id.toString().substring(0, 8) + "@example.com");
     }
 
-    private static Person createTestPerson() {
+    /** Ids of rows this test created; JUnit makes a new instance per test, so this is per test. */
+    private final List<UUID> createdIds = new ArrayList<>();
+
+    @AfterEach
+    public void deleteCreatedPersons() {
+        createdIds.forEach(id -> given().when().delete("/person/{id}", id).then().statusCode(204));
+    }
+
+    private Person createTestPerson() {
         UUID id = UUID.randomUUID();
+        createdIds.add(id); // before the PUT, so a half-finished create is still cleaned up
         Person person = newPerson(id);
 
         return given()
