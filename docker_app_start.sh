@@ -6,7 +6,7 @@ set -e
 echo "Starting Dropwizard application..."
 
 # Execute the Java application
-# $APP_JVM_OPTIONS: "-Xms128M -Xmx128M -XX:+DisableExplicitGC"
+# $APP_JVM_OPTIONS: "-Xms128M -Xmx128M -XX:+DisableExplicitGC -XX:+UseCompactObjectHeaders"
 # $DEPLOY_HOME: "/opt/app"
 # $APP_JAR: "cassandra-dropwizard-all.jar"
 # Args: "server config.yml"
