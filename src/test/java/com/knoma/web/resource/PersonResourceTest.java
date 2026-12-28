@@ -314,6 +314,40 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void exportStreamsEveryPersonAsNdjson() {
+        Set<String> created = new HashSet<>();
+        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().id().toString()));
+        long expectedRows = count();
+
+        // pageSize=2 makes the export stream several Cassandra pages.
+        var response = given().queryParam("pageSize", 2)
+                .when().get("/person/export")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .contentType(PersonExportResource.NDJSON)
+                .extract();
+
+        List<String> lines = response.body().asString().lines().toList();
+        Set<String> ids = new HashSet<>();
+        for (String line : lines) {
+            ids.add(JsonPath.from(line).getString("id")); // every line is a complete JSON object
+        }
+        assertThat((long) lines.size(), is(expectedRows));
+        assertThat(ids.size(), is(lines.size()));
+        assertThat(ids, hasItems(created.toArray(String[]::new)));
+    }
+
+    @Test
+    public void exportRejectsOutOfRangePageSize() {
+        given().queryParam("pageSize", 0)
+                .when().get("/person/export")
+                .then().log().ifValidationFails()
+                .statusCode(400)
+                .contentType(ContentType.JSON)
+                .body("message", containsString("pageSize"));
+    }
+
+    @Test
     public void getAllRejectsOutOfRangeLimit() {
         given().accept(ContentType.JSON).queryParam("limit", 0)
                 .when().get("/person/all")

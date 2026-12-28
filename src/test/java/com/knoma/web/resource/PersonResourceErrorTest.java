@@ -17,6 +17,7 @@ import com.knoma.web.errors.CassandraExceptionMapper;
 import com.knoma.web.errors.CompletionExceptionMapper;
 import com.knoma.web.errors.DeadlineExceededMapper;
 import com.knoma.web.pojo.Person;
+import io.dropwizard.jackson.Jackson;
 import io.dropwizard.jersey.errors.ErrorMessage;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import io.dropwizard.testing.junit5.ResourceExtension;
@@ -79,6 +80,8 @@ public class PersonResourceErrorTest {
         return ResourceExtension.builder()
                 .setTestContainerFactory(new GrizzlyTestContainerFactory())
                 .addResource(new PersonResource(new FailingPersonDao(), new AsyncCompletion(completion.responses, DEADLINE)))
+                .addResource(new PersonExportResource(new FailingPersonDao(),
+                        new AsyncCompletion(completion.responses, DEADLINE), Jackson.newObjectMapper()))
                 .addProvider(CassandraExceptionMapper.class)
                 .addProvider(DeadlineExceededMapper.class)
                 .addProvider(CompletionExceptionMapper.class)
@@ -112,6 +115,7 @@ public class PersonResourceErrorTest {
                 resource.target("/person/count").request().get(),
                 resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
+                resource.target("/person/export").request().get(),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
                         .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))))) {
