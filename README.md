@@ -311,6 +311,9 @@ flowchart LR
 - **Heap**: `-XX:MaxRAMPercentage=75` sizes the heap from the container's memory limit (compose sets 512m).
   Override `JDK_JAVA_OPTIONS` for other JVM flags.
 - **Runs as a non-root user**, with a `HEALTHCHECK` on the admin port.
+- **Build time**: the first build downloads the base images, Gradle and every dependency (a couple of minutes).
+  After that, a cache mount keeps Gradle's downloads, and only changes to `src/main` or the build files rerun Gradle;
+  editing docs, compose files or tests doesn't.
 
 ### Compose
 

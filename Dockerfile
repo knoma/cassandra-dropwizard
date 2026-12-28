@@ -1,9 +1,11 @@
-# syntax=docker/dockerfile:1
-
 # Stage 1: build the fat jar with the Gradle wrapper. The tests need Cassandra, so they run in CI, not here.
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /src
-COPY . .
+# Only what the jar is built from, so editing docs, compose files or tests doesn't rerun Gradle.
+# The cache mount keeps the Gradle distribution and dependencies between builds.
+COPY gradlew settings.gradle build.gradle.kts gradle.properties ./
+COPY gradle gradle
+COPY src/main src/main
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet shadowJar
 
 # Stage 2: the runtime image, a JRE and the jar.
@@ -17,10 +19,12 @@ COPY config.yml .
 # AOT cache (JDK 25, JEPs 483/514/515): a training run records which classes the app loads and links, and the
 # JVM writes them to app.aot; every later start maps that file instead of redoing the work. There is no Cassandra
 # here, so the run stops at the first connection attempt (exit 1 is expected) and the cache covers startup up to
-# that point: about 1.2s -> 0.7s. It only applies when the runtime JVM matches the training run, so the flags
-# that matter are in ENTRYPOINT below, not in JDK_JAVA_OPTIONS.
+# that point: about 1.2s -> 0.7s. shutdownWaitPeriod=0s skips the 5s shutdown delay after that failure.
+# The cache only applies when the runtime JVM matches the training run, so the flags that matter are in ENTRYPOINT
+# below, not in JDK_JAVA_OPTIONS.
 RUN CASSANDRA_HOST=127.0.0.1 CASSANDRA_PORT=1 \
-    java -XX:+UseCompactObjectHeaders -Xmx256m -XX:AOTCacheOutput=app.aot -jar app.jar server config.yml \
+    java -XX:+UseCompactObjectHeaders -Xmx256m -XX:AOTCacheOutput=app.aot -Ddw.health.shutdownWaitPeriod=0s \
+        -jar app.jar server config.yml \
     > /dev/null 2>&1; test -s app.aot
 
 # Any user but root; the app only reads its files and writes to stdout.
