@@ -2,6 +2,7 @@ package com.knoma.web.resource;
 
 import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
+import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
 import com.google.inject.Inject;
 import com.knoma.web.async.AsyncCompletion;
@@ -37,6 +38,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
+import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -111,8 +114,32 @@ public class PersonResource {
     public CompletionStage<PersonPage> getPersons(
             @QueryParam("limit") @DefaultValue("100") @Min(1) @Max(MAX_PAGE_SIZE) int limit,
             @QueryParam("pageToken") String pageToken) {
+        return page(dao::findAll, limit, pageToken);
+    }
+
+    /**
+     * Persons by last name, served by the SAI index {@code person_last_name_sai} (Cassandra 5.0+, see db.cql).
+     * The index is case-insensitive and Unicode-normalized, so {@code lovelace} finds {@code Lovelace}. Paged like
+     * {@code /all}.
+     */
+    @GET
+    @Timed
+    @Path("/search")
+    public CompletionStage<PersonPage> searchByLastName(
+            @QueryParam("lastName") String lastName,
+            @QueryParam("limit") @DefaultValue("100") @Min(1) @Max(MAX_PAGE_SIZE) int limit,
+            @QueryParam("pageToken") String pageToken) {
+        if (lastName == null || lastName.isBlank()) {
+            throw new BadRequestException("lastName is required, e.g. ?lastName=Lovelace");
+        }
+        return page(statement -> dao.findByLastName(lastName.strip(), statement), limit, pageToken);
+    }
+
+    private CompletionStage<PersonPage> page(
+            Function<UnaryOperator<BoundStatementBuilder>, CompletionStage<MappedAsyncPagingIterable<Person>>> query,
+            int limit, String pageToken) {
         ByteBuffer pagingState = decodePageToken(pageToken);
-        return async.complete(dao.findAll(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
+        return async.complete(query.apply(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
                 .thenApply(PersonResource::toPage)
                 .exceptionally(error -> {
                     // Cassandra rejects paging states it didn't issue (e.g. a tampered token) as a protocol error.

@@ -131,6 +131,7 @@ public class PersonResourceErrorTest {
                 resource.target("/person/count").queryParam("fresh", true).request().get(),
                 resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
+                resource.target("/person/search").queryParam("lastName", "Lovelace").request().get(),
                 resource.target("/person/export").request().get(),
                 resource.target("/person/export/reactive").request().get(),
                 resource.target("/person/import").request().post(Entity.entity(
@@ -272,6 +273,12 @@ public class PersonResourceErrorTest {
 
         @Override
         public CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement) {
+            return fail();
+        }
+
+        @Override
+        public CompletionStage<MappedAsyncPagingIterable<Person>> findByLastName(
+                String lastName, UnaryOperator<BoundStatementBuilder> statement) {
             return fail();
         }
     }

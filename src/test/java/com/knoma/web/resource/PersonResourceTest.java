@@ -20,13 +20,13 @@ import org.testcontainers.cassandra.CassandraContainer;
 import ru.vyarus.dropwizard.guice.injector.lookup.InjectorLookup;
 
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -406,6 +406,52 @@ public class PersonResourceTest {
         assertThat((long) lines.size(), is(expectedRows));
         assertThat(ids.size(), is(lines.size()));
         assertThat(ids, hasItems(created.toArray(String[]::new)));
+    }
+
+    @Test
+    public void searchFindsPersonsByLastNameIgnoringCase() {
+        // A last name no other test row has, so the result is exactly these persons.
+        String lastName = "Sai" + UUID.randomUUID().toString().replace("-", "");
+        List<UUID> ids = IntStream.range(0, 3).mapToObj(i -> {
+            UUID id = UUID.randomUUID();
+            createdIds.add(id);
+            given().contentType(ContentType.JSON)
+                    .body(new Person(id, "First" + i, lastName, "sai" + i + "@example.com"))
+                    .when().put("/person").then().statusCode(201);
+            return id;
+        }).toList();
+
+        // Two per page, searched in lower case: the index is case-insensitive.
+        String pageToken = given().queryParam("lastName", lastName.toLowerCase()).queryParam("limit", 2)
+                .when().get("/person/search")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body("items", hasSize(2))
+                .body("items.lastName", everyItem(equalTo(lastName)))
+                .body("nextPageToken", notNullValue())
+                .extract().path("nextPageToken");
+
+        List<String> secondPage = given().queryParam("lastName", lastName.toUpperCase()).queryParam("limit", 2)
+                .queryParam("pageToken", pageToken)
+                .when().get("/person/search")
+                .then().statusCode(200)
+                .extract().path("items.id");
+        List<String> firstPage = given().queryParam("lastName", lastName).queryParam("limit", 2)
+                .when().get("/person/search")
+                .then().statusCode(200)
+                .extract().path("items.id");
+
+        List<String> found = new ArrayList<>(firstPage);
+        found.addAll(secondPage);
+        assertThat(found, containsInAnyOrder(ids.stream().map(UUID::toString).toArray()));
+    }
+
+    @Test
+    public void searchRequiresALastName() {
+        given().when().get("/person/search")
+                .then().statusCode(400).body("message", startsWith("lastName is required"));
+        given().queryParam("lastName", "  ").when().get("/person/search")
+                .then().statusCode(400);
     }
 
     @Test

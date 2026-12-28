@@ -71,4 +71,14 @@ public interface PersonDAO {
     @Select
     @StatementAttributes(idempotence = true)
     CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement);
+
+    /**
+     * One page of the persons with this last name. Without an index this query would need {@code ALLOW FILTERING}
+     * (a full scan); the SAI index {@code person_last_name_sai} in db.cql serves it instead. The index was created
+     * case-insensitive and normalized, so the match ignores case and Unicode form.
+     */
+    @Select(customWhereClause = "last_name = :lastName")
+    @StatementAttributes(idempotence = true)
+    CompletionStage<MappedAsyncPagingIterable<Person>> findByLastName(
+            String lastName, UnaryOperator<BoundStatementBuilder> statement);
 }

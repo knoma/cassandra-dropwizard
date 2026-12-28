@@ -61,6 +61,12 @@ public class PersonBatchLookupTest {
         public CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public CompletionStage<MappedAsyncPagingIterable<Person>> findByLastName(
+                String lastName, UnaryOperator<BoundStatementBuilder> statement) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     @Test

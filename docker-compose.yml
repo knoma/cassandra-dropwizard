@@ -26,6 +26,7 @@ services:
       CASSANDRA_PORT: 9042
     volumes:
       - ./cassandra_init.sh:/init.sh:ro
+      - ./src/main/resources/cql/db.cql:/db.cql:ro
     entrypoint: ["sh", "-e", "/init.sh"]
     networks:
       - app-network
