@@ -1,7 +1,7 @@
 package com.knoma.web.count;
 
 import io.dropwizard.servlets.tasks.Task;
-import com.google.inject.Inject;
+import jakarta.inject.Inject;
 
 import java.io.PrintWriter;
 import java.util.List;

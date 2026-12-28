@@ -29,13 +29,14 @@ services:
     networks:
       - app-network
 
-  app:
+  app: &app
     build: .
+    image: cassandra-dropwizard-app
     container_name: dropwizard-app
     depends_on:
       cassandra-init:
         condition: service_completed_successfully
-    environment:
+    environment: &app-env
       CASSANDRA_HOST: cassandra
       CASSANDRA_PORT: 9042
       CASSANDRA_DC: datacenter1
@@ -48,6 +49,20 @@ services:
       - "9001:9001"  # Admin port
     networks:
       - app-network
+
+  # A second copy of the app on its own keyspace, for load demos (examples/backpressure.sh). Their data, and its
+  # cleanup with TRUNCATE, never touch the main table. Only starts with the profile:
+  #   docker compose --profile demo up -d
+  app-demo:
+    <<: *app
+    container_name: dropwizard-app-demo
+    profiles: ["demo"]
+    environment:
+      <<: *app-env
+      CASSANDRA_KEYSPACE: cass_drop_demo
+    ports:
+      - "9100:9000"
+      - "9101:9001"
 
 networks:
   app-network:

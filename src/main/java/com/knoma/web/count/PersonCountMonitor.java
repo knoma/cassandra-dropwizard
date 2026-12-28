@@ -1,8 +1,8 @@
 package com.knoma.web.count;
 
 import com.codahale.metrics.Gauge;
-import com.google.inject.Inject;
-import com.google.inject.Singleton;
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import com.codahale.metrics.InstrumentedScheduledExecutorService;
 import com.codahale.metrics.MetricRegistry;
 import com.knoma.web.async.AsyncCompletion;

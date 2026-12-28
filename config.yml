@@ -27,6 +27,8 @@ logging:
 # Time budget for a whole request (see AsyncCompletion). Keep it above the driver's requestTimeout, so a single
 # slow query surfaces as the driver's own timeout and the deadline catches multi-query requests and hangs.
 requestDeadline: ${REQUEST_DEADLINE:-3s}
+# Keyspace of the person table. The demo app in docker-compose.yml uses cass_drop_demo.
+keyspace: ${CASSANDRA_KEYSPACE:-cass_drop}
 
 # How often the person count (GET /person/count, gauge persons.count) is recounted in the background.
 personCountRefresh: 30s

@@ -4,7 +4,7 @@ import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
-import com.google.inject.Inject;
+import jakarta.inject.Inject;
 import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.pojo.Person;

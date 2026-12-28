@@ -144,7 +144,10 @@ curl -XPOST localhost:9000/person/import -H 'Content-Type: application/x-ndjson'
 
 The import takes up to 10,000 lines and validates all of them before writing any. A bad line gives `400` with
 `Line N: …`, and nothing is written. Rows are upserted, so you can safely re-run an import. `?ttlSeconds=N` makes
-every imported row expire after N seconds, which is handy for demo data.
+every imported row expire after N seconds. Don't use it to clean up bulk throwaway data in a table you scan: an
+expired row becomes a tombstone that stays until `gc_grace_seconds` (10 days by default) has passed and a compaction
+runs, and a full-table read that meets more than 100,000 tombstones fails. Deletes leave tombstones too; for load
+tests, use the [demo app](#compose) and `TRUNCATE`.
 
 ### Count
 
@@ -250,11 +253,13 @@ request's virtual thread.
 Both exports count the rows they read from Cassandra and write in the `person-export.rows` meter (admin
 `/metrics`). Three ways to see the backpressure:
 
-- [`examples/backpressure.sh`](examples/backpressure.sh) imports 100,000 rows that expire after 15 minutes, then
-  downloads the reactive export with a rate-limited curl. Every second it prints the client's row count next to the
-  server's: the server stays a roughly constant distance ahead (the TCP buffers) instead of racing to the end.
+- [`examples/backpressure.sh`](examples/backpressure.sh) loads 100,000 rows into the demo app (its own keyspace,
+  `cass_drop_demo`), downloads the reactive export with a rate-limited curl, then empties the demo table with
+  `TRUNCATE`. Every second it prints the client's row count next to the server's: the server stays a roughly
+  constant distance ahead (the TCP buffers) instead of racing to the end.
   ```shell
-  ./examples/backpressure.sh                    # ROWS, RATE (curl --limit-rate), TTL, BASE, ADMIN to change it
+  docker compose --profile demo up -d           # starts the demo app on 9100/9101
+  ./examples/backpressure.sh                    # load, watch, clean; ROWS and RATE (curl --limit-rate) to change it
   ```
   ```
    time     client rows     server rows        ahead
@@ -267,9 +272,11 @@ Both exports count the rows they read from Cassandra and write in the `person-ex
   ```
 - [`examples/ReactiveClient.java`](examples/ReactiveClient.java) is reactive on both ends: it reads the same export
   with the JDK's own Reactive Streams interfaces (`java.util.concurrent.Flow`), asking for a fixed number of lines
-  every 100ms, and prints the same comparison. Run it after `backpressure.sh` has loaded the rows:
+  every 100ms, and prints the same comparison:
   ```shell
-  java examples/ReactiveClient.java 5000        # rows per second
+  ./examples/backpressure.sh load
+  java examples/ReactiveClient.java 5000        # rows per second, against the demo app
+  ./examples/backpressure.sh clean
   ```
 - [`BlockingSubscriberTest`](src/test/java/com/knoma/web/async/BlockingSubscriberTest.java) checks the bound itself:
   never more than `window` rows requested ahead of the writer.
@@ -354,18 +361,24 @@ flowchart LR
 ```mermaid
 flowchart LR
     cass["cassandra<br/>cassandra:5.0"] -- healthy --> init["cassandra-init<br/>cqlsh -f db.cql<br/>checks the SAI index"]
-    init -- "exited 0" --> app["app<br/>healthcheck: /healthcheck"]
+    init -- "exited 0" --> app["app :9000/9001<br/>keyspace cass_drop"]
+    init -- "exited 0" --> demo["app-demo :9100/9101<br/>keyspace cass_drop_demo<br/>(--profile demo)"]
 ```
 
-`cassandra-init` applies [`db.cql`](src/main/resources/cql/db.cql), which is the only copy of the schema, then checks
-that the SAI index exists and fails if it doesn't. `cqlsh -f` carries on after a failed statement, so its exit code
-alone would hide that. The app prepares its queries at startup and won't start without the index.
+`cassandra-init` applies [`db.cql`](src/main/resources/cql/db.cql), which is the only copy of the schema, to two
+keyspaces: `cass_drop` for the app and `cass_drop_demo` for the demo app. Then it checks that the SAI index exists in
+both and fails if it doesn't: `cqlsh` carries on after a failed statement, so its exit code alone would hide that.
+The app prepares its queries at startup and won't start without the index.
+
+The demo app is the same image on its own keyspace, started only with `--profile demo`. Load tests and examples
+like `backpressure.sh` run against it, so their data, and its cleanup, never touch the main table.
 
 ```shell
 docker compose up -d --build                                               # plain-text logs
+docker compose --profile demo up -d --build                                # also the demo app
 docker compose -f docker-compose.yml -f docker-compose.json-logs.yml up -d # JSON logs, for log shippers
 docker compose logs -f app
-docker compose down                                                        # add -v to also drop the data
+docker compose --profile demo down                                         # add -v to also drop the data
 ```
 
 ## Operations
@@ -430,6 +443,7 @@ CASSANDRA_PORT=9041 java -XX:+UseCompactObjectHeaders -jar build/libs/cassandra-
 | `CASSANDRA_PORT` | `9042` | CQL port |
 | `CASSANDRA_DC` | `datacenter1` | local datacenter for load balancing |
 | `ADMIN_BIND_HOST` | `127.0.0.1` | admin connector address |
+| `CASSANDRA_KEYSPACE` | `cass_drop` | keyspace of the person table |
 | `REQUEST_DEADLINE` | `3s` | time budget per request |
 
 Any other setting can be overridden with a system property, `-Ddw.<path>=<value>` (for example
