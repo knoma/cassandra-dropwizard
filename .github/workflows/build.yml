@@ -34,3 +34,13 @@ jobs:
             build/reports/tests/test
             build/reports/jacoco/test
           if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The same build docker compose runs: the jar, the AOT training run (which must leave app.aot behind) and the
+      # runtime image. The tests are in the build job; this one checks that the Dockerfile still works.
+      - run: docker build -t cassandra-dropwizard .
