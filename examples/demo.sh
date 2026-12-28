@@ -66,7 +66,9 @@ call GET "$BASE/person/count?fresh=true"
 step "Admin: recount now, then read the gauge and the driver's throttler and speculative-execution metrics"
 call POST "$ADMIN/tasks/refresh-person-count"
 printf '$ curl %s | grep ...\n' "$ADMIN/metrics"
-curl -sS "$ADMIN/metrics" | tr '{,' '\n\n' | grep -E '"persons.count"|throttling|speculative-executions' -A1 | head -20
+curl -sS "$ADMIN/metrics" |
+  grep -oE '"(persons\.count|s0\.throttling\.[a-z-]+|s0\.nodes\.[^"]+\.speculative-executions)":\{"(value|count)":[0-9]+' |
+  sed 's/^"//; s/":{"/  /; s/":/ = /'
 
 step "Cleanup: DELETE is 204 even for ids that don't exist"
 for id in $ID $TTL_ID $IMPORTED; do
