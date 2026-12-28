@@ -1,4 +1,5 @@
-FROM openjdk:25-jdk-slim
+# The openjdk images are deprecated and no longer updated; Temurin is maintained and the JRE is enough to run the app.
+FROM eclipse-temurin:25-jre
 
 ARG DEPLOY_HOME="/opt/app"
 
