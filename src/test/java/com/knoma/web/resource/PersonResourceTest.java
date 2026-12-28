@@ -8,6 +8,7 @@ import io.dropwizard.testing.junit5.DropwizardAppExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,11 +16,20 @@ import org.testcontainers.cassandra.CassandraContainer;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+/**
+ * End-to-end tests against a real Cassandra. Tests never truncate the table (an external Cassandra may hold
+ * dev data), so they only assert on rows they create themselves and on before/after count differences.
+ */
 @ExtendWith(DropwizardExtensionsSupport.class)
 public class PersonResourceTest {
 
@@ -36,7 +46,7 @@ public class PersonResourceTest {
             String port = System.getenv().getOrDefault("CASSANDRA_PORT", "9042");
             return InetSocketAddress.createUnresolved(host, Integer.parseInt(port));
         }
-        CassandraContainer cassandra = new CassandraContainer("cassandra:latest")
+        CassandraContainer cassandra = new CassandraContainer("cassandra:5.0")
                 .withStartupTimeout(Duration.ofMinutes(2))
                 .withInitScript("cql/db.cql");
         cassandra.start();
@@ -48,6 +58,7 @@ public class PersonResourceTest {
                     WebApp.class,
                     "config.yml",
                     ConfigOverride.config("server.applicationConnectors[0].port", "0"),
+                    ConfigOverride.config("server.adminConnectors[0].port", "0"),
                     ConfigOverride.config("cassandra.contactPoints[0].host", CASSANDRA.getHostString()),
                     ConfigOverride.config("cassandra.contactPoints[0].port", String.valueOf(CASSANDRA.getPort()))
             );
@@ -58,9 +69,13 @@ public class PersonResourceTest {
         RestAssured.port = RULE.getLocalPort();
     }
 
-    private Person createTestPerson(UUID id) {
-        // Person POJO must have UUID, name, lastName, email fields/constructor
-        Person person = new Person(id, "TestName", "TestLast", "test." + id.toString().substring(0, 8) + "@example.com");
+    private static Person newPerson(UUID id) {
+        return new Person(id, "TestName", "TestLast", "test." + id.toString().substring(0, 8) + "@example.com");
+    }
+
+    private static Person createTestPerson() {
+        UUID id = UUID.randomUUID();
+        Person person = newPerson(id);
 
         return given()
                 .contentType(ContentType.JSON)
@@ -70,21 +85,92 @@ public class PersonResourceTest {
                 .then()
                 .log().ifValidationFails()
                 .statusCode(201)
+                .header("Location", endsWith("/person/" + id))
                 .body("id", equalTo(id.toString()))
                 .body("firstName", equalTo(person.getFirstName()))
                 .extract().body().as(Person.class);
     }
 
+    private static long count() {
+        return given().accept(ContentType.JSON)
+                .when().get("/person/count")
+                .then().statusCode(200)
+                .extract().jsonPath().getLong("count");
+    }
+
     @Test
     public void createPersonSuccess() {
-        UUID id = UUID.randomUUID();
-        createTestPerson(id);
+        createTestPerson();
+    }
+
+    @Test
+    public void createPersonIsAnUpsert() {
+        Person created = createTestPerson();
+        Person renamed = new Person(created.getId(), "Renamed", created.getLastName(), created.getEmail());
+
+        given().contentType(ContentType.JSON).body(renamed)
+                .when().put("/person")
+                .then().log().ifValidationFails().statusCode(201);
+
+        given().accept(ContentType.JSON)
+                .when().get("/person/{id}", created.getId())
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body("firstName", equalTo("Renamed"));
+    }
+
+    @Test
+    public void createPersonWithoutIdIsRejected() {
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"firstName\":\"NoId\",\"lastName\":\"Person\",\"email\":\"no.id@example.com\"}")
+                .when()
+                .put("/person")
+                .then()
+                .log().ifValidationFails()
+                .statusCode(422)
+                .body("errors", hasItem(containsString("id")));
+    }
+
+    @Test
+    public void createPersonWithInvalidEmailIsRejected() {
+        given()
+                .contentType(ContentType.JSON)
+                .body(new Person(UUID.randomUUID(), "Bad", "Email", "not-an-email"))
+                .when()
+                .put("/person")
+                .then()
+                .log().ifValidationFails()
+                .statusCode(422)
+                .body("errors", hasItem(containsString("email")));
+    }
+
+    @Test
+    public void createPersonWithoutBodyIsRejected() {
+        given()
+                .contentType(ContentType.JSON)
+                .when()
+                .put("/person")
+                .then()
+                .log().ifValidationFails()
+                .statusCode(422);
+    }
+
+    @Test
+    public void createPersonWithMalformedJsonIsRejected() {
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"id\": ")
+                .when()
+                .put("/person")
+                .then()
+                .log().ifValidationFails()
+                .statusCode(400);
     }
 
     @Test
     public void getPersonSuccess() {
-        UUID id = UUID.randomUUID();
-        Person createdPerson = createTestPerson(id);
+        Person createdPerson = createTestPerson();
 
         given()
                 .accept(ContentType.JSON)
@@ -96,47 +182,122 @@ public class PersonResourceTest {
                 .body("id", equalTo(createdPerson.getId().toString()))
                 .body("firstName", equalTo(createdPerson.getFirstName()))
                 .body("lastName", equalTo(createdPerson.getLastName()))
-                .body("email", equalTo(createdPerson.getEmail()))
-                .statusCode(200);
+                .body("email", equalTo(createdPerson.getEmail()));
     }
 
     @Test
     public void getPersonNotFound() {
+        UUID id = UUID.randomUUID();
         given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/{id}", UUID.randomUUID())
+                .get("/person/{id}", id)
                 .then()
                 .log().ifValidationFails()
-                .statusCode(200)
-                .body("id", is(nullValue()));
+                .statusCode(404)
+                .body("code", equalTo(404))
+                .body("message", containsString(id.toString()));
     }
 
     @Test
-    public void getAllPersonSuccess() {
-        createTestPerson(UUID.randomUUID());
-
+    public void getPersonWithInvalidIdIsNotFound() {
         given()
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/all")
+                .get("/person/{id}", "not-a-uuid")
                 .then()
                 .log().ifValidationFails()
-                .statusCode(200)
-                .body("size()", greaterThan(0));
+                .statusCode(404);
     }
 
     @Test
-    public void getPersonCountSuccess() {
-        createTestPerson(UUID.randomUUID());
+    public void deletePersonSuccess() {
+        Person createdPerson = createTestPerson();
 
+        given().when().delete("/person/{id}", createdPerson.getId())
+                .then().log().ifValidationFails().statusCode(204);
+
+        given().accept(ContentType.JSON)
+                .when().get("/person/{id}", createdPerson.getId())
+                .then().log().ifValidationFails().statusCode(404);
+
+        // Deleting is idempotent.
+        given().when().delete("/person/{id}", createdPerson.getId())
+                .then().log().ifValidationFails().statusCode(204);
+    }
+
+    @Test
+    public void deletePersonWithInvalidIdIsNotFound() {
+        given().when().delete("/person/{id}", "not-a-uuid")
+                .then().log().ifValidationFails().statusCode(404);
+    }
+
+    @Test
+    public void countTracksCreateAndDelete() {
+        long before = count();
+        Person createdPerson = createTestPerson();
+        assertThat(count(), is(before + 1));
+
+        given().when().delete("/person/{id}", createdPerson.getId()).then().statusCode(204);
+        assertThat(count(), is(before));
+    }
+
+    @Test
+    public void getAllPagesThroughEveryPerson() {
+        Set<String> created = new HashSet<>();
+        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().getId().toString()));
+
+        int pageSize = 2;
+        Set<String> seen = new HashSet<>();
+        String pageToken = null;
+        int pages = 0;
+        do {
+            var request = given().accept(ContentType.JSON).queryParam("limit", pageSize);
+            if (pageToken != null) {
+                request.queryParam("pageToken", pageToken);
+            }
+            JsonPath page = request.when().get("/person/all")
+                    .then().log().ifValidationFails().statusCode(200)
+                    .extract().jsonPath();
+            List<String> ids = page.getList("items.id", String.class);
+            assertThat(ids.size(), lessThanOrEqualTo(pageSize));
+            seen.addAll(ids);
+            pageToken = page.getString("nextPageToken");
+            assertThat("paging did not terminate", ++pages, lessThan(100_000));
+        } while (pageToken != null);
+
+        assertThat(seen, hasItems(created.toArray(String[]::new)));
+        assertThat(pages, greaterThanOrEqualTo(3));
+    }
+
+    @Test
+    public void getAllRejectsOutOfRangeLimit() {
+        given().accept(ContentType.JSON).queryParam("limit", 0)
+                .when().get("/person/all")
+                .then().log().ifValidationFails().statusCode(400);
+
+        given().accept(ContentType.JSON).queryParam("limit", PersonResource.MAX_PAGE_SIZE + 1)
+                .when().get("/person/all")
+                .then().log().ifValidationFails().statusCode(400);
+    }
+
+    @Test
+    public void getAllRejectsMalformedPageToken() {
+        given().accept(ContentType.JSON).queryParam("pageToken", "not base64!")
+                .when().get("/person/all")
+                .then().log().ifValidationFails().statusCode(400);
+    }
+
+    @Test
+    public void healthCheckReportsCassandraHealthy() {
         given()
+                .port(RULE.getAdminPort())
                 .accept(ContentType.JSON)
                 .when()
-                .get("/person/count")
+                .get("/healthcheck")
                 .then()
                 .log().ifValidationFails()
                 .statusCode(200)
-                .body("count", greaterThan(0));
+                .body("s0.healthy", is(true));
     }
 }

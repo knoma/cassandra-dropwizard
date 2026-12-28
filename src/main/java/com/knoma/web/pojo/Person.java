@@ -6,6 +6,8 @@ import com.datastax.oss.driver.api.mapper.annotations.PartitionKey;
 import com.datastax.oss.driver.api.mapper.annotations.PropertyStrategy;
 import com.datastax.oss.driver.api.mapper.entity.naming.NamingConvention;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotNull;
 
 import java.util.UUID;
 
@@ -15,9 +17,11 @@ import java.util.UUID;
 public final class Person {
 
     @PartitionKey
+    @NotNull
     private UUID id;
     private String firstName;
     private String lastName;
+    @Email
     private String email;
 
     public Person() {

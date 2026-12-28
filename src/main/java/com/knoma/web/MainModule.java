@@ -4,13 +4,16 @@ import com.datastax.oss.driver.api.core.CqlSession;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
 import com.knoma.web.config.WebConfig;
-import com.knoma.web.resource.PersonResource;
-import com.knoma.web.resource.PersonService;
+import com.knoma.web.dao.PersonDAO;
+import com.knoma.web.dao.PersonMapperBuilder;
 import io.dropwizard.cassandra.CassandraBundle;
 import io.dropwizard.jersey.jackson.JsonProcessingExceptionMapper;
 import ru.vyarus.dropwizard.guice.module.support.DropwizardAwareModule;
 
 public class MainModule extends DropwizardAwareModule<WebConfig> {
+
+    static final String KEYSPACE = "cass_drop";
+    static final String PERSON_TABLE = "person";
 
     private final CassandraBundle<WebConfig> cassandraBundle;
 
@@ -27,5 +30,12 @@ public class MainModule extends DropwizardAwareModule<WebConfig> {
     @Singleton
     public CqlSession provideCqlSession() {
         return cassandraBundle.getSession();
+    }
+
+    /** Built once: creating a DAO prepares all of its statements. */
+    @Provides
+    @Singleton
+    public PersonDAO providePersonDao(CqlSession session) {
+        return new PersonMapperBuilder(session).build().personDao(KEYSPACE, PERSON_TABLE);
     }
 }
