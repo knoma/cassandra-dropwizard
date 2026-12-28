@@ -4,7 +4,7 @@ import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
 import com.google.inject.Inject;
-import com.google.inject.name.Named;
+import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.pojo.Person;
 import com.knoma.web.pojo.PersonPage;
@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Executor;
 
 @Path("/person")
 @Produces(MediaType.APPLICATION_JSON)
@@ -43,23 +42,20 @@ public class PersonResource {
 
     static final int MAX_PAGE_SIZE = 1000;
 
-    /** Name of the executor that finishes requests, so Jersey writes responses off the driver's I/O threads. */
-    public static final String RESPONSE_EXECUTOR = "person-responses";
-
     private final PersonDAO dao;
-    private final Executor responses;
+    private final AsyncCompletion async;
 
     @Inject
-    public PersonResource(PersonDAO dao, @Named(RESPONSE_EXECUTOR) Executor responses) {
+    public PersonResource(PersonDAO dao, AsyncCompletion async) {
         this.dao = dao;
-        this.responses = responses;
+        this.async = async;
     }
 
     @GET
     @Timed
     @Path("/{id}")
     public CompletionStage<Response> getPerson(@PathParam("id") UUID id) {
-        return offIoThread(dao.findById(id)).thenApply(person -> person != null
+        return async.complete(dao.findById(id)).thenApply(person -> person != null
                 ? Response.ok(person).build()
                 : Response.status(Response.Status.NOT_FOUND)
                         .entity(new ErrorMessage(404, "Person " + id + " not found"))
@@ -70,7 +66,7 @@ public class PersonResource {
     @Timed
     @Path("/{id}")
     public CompletionStage<Response> removePerson(@PathParam("id") UUID id) {
-        return offIoThread(dao.deleteById(id)).thenApply(v -> Response.noContent().build());
+        return async.complete(dao.deleteById(id)).thenApply(v -> Response.noContent().build());
     }
 
     @GET
@@ -80,14 +76,14 @@ public class PersonResource {
             @QueryParam("limit") @DefaultValue("100") @Min(1) @Max(MAX_PAGE_SIZE) int limit,
             @QueryParam("pageToken") String pageToken) {
         ByteBuffer pagingState = decodePageToken(pageToken);
-        return offIoThread(dao.findAll(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
+        return async.complete(dao.findAll(statement -> statement.setPageSize(limit).setPagingState(pagingState)))
                 .thenApply(PersonResource::toPage)
                 .exceptionally(error -> {
                     // Cassandra rejects paging states it didn't issue (e.g. a tampered token) as a protocol error.
-                    if (pagingState != null && rootCause(error) instanceof ProtocolError) {
+                    if (pagingState != null && AsyncCompletion.rootCause(error) instanceof ProtocolError) {
                         throw new BadRequestException("Invalid pageToken");
                     }
-                    throw new CompletionException(rootCause(error));
+                    throw new CompletionException(AsyncCompletion.rootCause(error));
                 });
     }
 
@@ -95,7 +91,7 @@ public class PersonResource {
     @Timed
     @Consumes(MediaType.APPLICATION_JSON)
     public CompletionStage<Response> addPerson(@NotNull @Valid Person person) {
-        return offIoThread(dao.save(person)).thenApply(v -> Response
+        return async.complete(dao.save(person)).thenApply(v -> Response
                 .created(UriBuilder.fromResource(PersonResource.class).path("{id}").build(person.id()))
                 .entity(person)
                 .build());
@@ -105,30 +101,7 @@ public class PersonResource {
     @Timed
     @Path("/count")
     public CompletionStage<Map<String, Long>> getPersonCount() {
-        return offIoThread(dao.count()).thenApply(count -> Map.of("count", count));
-    }
-
-    /**
-     * Continues on the response executor whether the stage succeeded or failed. Jersey writes the response on the
-     * thread that completes the returned stage, and the driver completes its futures on its Netty I/O threads,
-     * where serializing (and blocking on a slow client) would stall every other Cassandra request.
-     */
-    private <T> CompletionStage<T> offIoThread(CompletionStage<T> stage) {
-        return stage.handleAsync((value, error) -> {
-            if (error != null) {
-                // One CompletionException around the original error, however many layers it arrived in.
-                throw new CompletionException(rootCause(error));
-            }
-            return value;
-        }, responses);
-    }
-
-    private static Throwable rootCause(Throwable error) {
-        Throwable cause = error;
-        while (cause instanceof CompletionException && cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return cause;
+        return async.complete(dao.count()).thenApply(count -> Map.of("count", count));
     }
 
     private static PersonPage toPage(MappedAsyncPagingIterable<Person> page) {

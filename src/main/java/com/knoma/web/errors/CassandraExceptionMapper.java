@@ -8,9 +8,7 @@ import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ReadTimeoutException;
 import com.datastax.oss.driver.api.core.servererrors.UnavailableException;
 import com.datastax.oss.driver.api.core.servererrors.WriteTimeoutException;
-import io.dropwizard.jersey.errors.ErrorMessage;
 import io.dropwizard.jersey.errors.LoggingExceptionMapper;
-import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
@@ -49,9 +47,6 @@ public class CassandraExceptionMapper implements ExceptionMapper<DriverException
     private static Response cassandraUnavailable(DriverException exception) {
         // Expected during outages; a stack trace per request would only add noise.
         LOG.warn("Cassandra unavailable: {}", exception.toString());
-        return Response.status(Response.Status.SERVICE_UNAVAILABLE)
-                .type(MediaType.APPLICATION_JSON_TYPE)
-                .entity(new ErrorMessage(503, "Cassandra is temporarily unavailable, please retry"))
-                .build();
+        return ServiceUnavailable.response("Cassandra is temporarily unavailable, please retry");
     }
 }

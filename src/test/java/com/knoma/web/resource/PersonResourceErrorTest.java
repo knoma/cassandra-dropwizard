@@ -11,9 +11,11 @@ import com.datastax.oss.driver.api.core.servererrors.ReadTimeoutException;
 import com.datastax.oss.driver.api.core.servererrors.UnavailableException;
 import com.datastax.oss.driver.api.core.servererrors.WriteTimeoutException;
 import com.datastax.oss.driver.api.core.servererrors.WriteType;
+import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.errors.CassandraExceptionMapper;
 import com.knoma.web.errors.CompletionExceptionMapper;
+import com.knoma.web.errors.DeadlineExceededMapper;
 import com.knoma.web.pojo.Person;
 import io.dropwizard.jersey.errors.ErrorMessage;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
@@ -27,6 +29,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -64,6 +67,9 @@ public class PersonResourceErrorTest {
         }
     }
 
+    private static final Duration DEADLINE = Duration.ofMillis(300);
+
+    /** What the DAO's futures fail with; {@code null} means they never complete. */
     private static final AtomicReference<Throwable> FAILURE = new AtomicReference<>();
 
     private static final ResourceExtension ALREADY_FAILED = resource(Completion.ALREADY_FAILED);
@@ -72,8 +78,9 @@ public class PersonResourceErrorTest {
     private static ResourceExtension resource(Completion completion) {
         return ResourceExtension.builder()
                 .setTestContainerFactory(new GrizzlyTestContainerFactory())
-                .addResource(new PersonResource(new FailingPersonDao(), completion.responses))
+                .addResource(new PersonResource(new FailingPersonDao(), new AsyncCompletion(completion.responses, DEADLINE)))
                 .addProvider(CassandraExceptionMapper.class)
+                .addProvider(DeadlineExceededMapper.class)
                 .addProvider(CompletionExceptionMapper.class)
                 .build();
     }
@@ -152,11 +159,25 @@ public class PersonResourceErrorTest {
         assertThat(response.getStatus(), is(500));
     }
 
-    /** Every call fails with {@link #FAILURE}. */
+    @ParameterizedTest
+    @EnumSource(Completion.class)
+    public void missedDeadlineIs503(Completion completion) {
+        long start = System.nanoTime();
+        Response response = resource(completion, null).target("/person/" + UUID.randomUUID()).request().get();
+        long tookMillis = (System.nanoTime() - start) / 1_000_000;
+
+        assertThat(response.getStatus(), is(503));
+        assertThat(response.getHeaderString("Retry-After"), is("1"));
+        assertThat(response.readEntity(ErrorMessage.class).getMessage(), containsString("deadline"));
+        assertThat(tookMillis, allOf(greaterThanOrEqualTo(DEADLINE.toMillis()), lessThan(5_000L)));
+    }
+
+    /** Every call fails with {@link #FAILURE}, or never completes when it is {@code null}. */
     private static final class FailingPersonDao implements PersonDAO {
 
         private static <T> CompletionStage<T> fail() {
-            return CompletableFuture.failedFuture(FAILURE.get());
+            Throwable failure = FAILURE.get();
+            return failure != null ? CompletableFuture.failedFuture(failure) : new CompletableFuture<>();
         }
 
         @Override
