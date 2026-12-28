@@ -4,34 +4,29 @@ import com.datastax.oss.driver.api.mapper.annotations.Entity;
 import com.datastax.oss.driver.api.mapper.annotations.NamingStrategy;
 import com.datastax.oss.driver.api.mapper.annotations.PartitionKey;
 import com.datastax.oss.driver.api.mapper.annotations.PropertyStrategy;
+import com.datastax.oss.driver.api.mapper.entity.naming.GetterStyle;
 import com.datastax.oss.driver.api.mapper.entity.naming.NamingConvention;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotNull;
 
 import java.util.UUID;
 
+/**
+ * A row of {@code cass_drop.person}. The mapper reads records through their accessors (FLUENT getters) and
+ * builds them with the canonical constructor (immutable entity); Jackson handles records natively.
+ */
 @Entity
-@PropertyStrategy(mutable = false)
+@PropertyStrategy(mutable = false, getterStyle = GetterStyle.FLUENT)
 @NamingStrategy(convention = NamingConvention.SNAKE_CASE_INSENSITIVE)
-public final class Person {
+public record Person(
+        @NotNull UUID id,
+        String firstName,
+        String lastName,
+        @Email String email) {
 
+    // Declared here rather than on the component, which would put it on both the field and the accessor.
     @PartitionKey
-    private UUID id;
-    private String firstName;
-    private String lastName;
-    private String email;
-
-    public Person() {
+    public UUID id() {
+        return id;
     }
-
-    public Person(UUID id, String firstName, String lastName, String email) {
-        this.id = id;
-        this.firstName = firstName;
-        this.lastName = lastName;
-        this.email = email;
-    }
-
-    @JsonProperty public UUID getId() { return id; }
-    @JsonProperty public String getFirstName() { return firstName; }
-    @JsonProperty public String getLastName() { return lastName; }
-    @JsonProperty public String getEmail() { return email; }
 }

@@ -40,7 +40,12 @@ services:
       CASSANDRA_HOST: cassandra
       CASSANDRA_PORT: 9042
       CASSANDRA_DC: datacenter1
-      APP_JVM_OPTIONS: -Xms128M -Xmx128M -XX:+DisableExplicitGC
+      ADMIN_BIND_HOST: 0.0.0.0  # publish the admin port (9001); it is loopback-only by default
+      # JSON logs (application and request logs) via Dropwizard's -Ddw.<path> config overrides.
+      APP_JVM_OPTIONS: >-
+        -Xms128M -Xmx128M -XX:+DisableExplicitGC
+        -Ddw.logging.appenders[0].layout.type=json
+        -Ddw.server.requestLog.appenders[0].layout.type=access-json
     ports:
       - "9000:9000"  # HTTP port
       - "9001:9001"  # Admin port
