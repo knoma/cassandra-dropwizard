@@ -1,6 +1,9 @@
 package com.knoma.web.resource;
 
 import com.codahale.metrics.MetricRegistry;
+import com.datastax.dse.driver.api.mapper.reactive.MappedReactiveResultSet;
+import com.datastax.oss.driver.api.core.cql.ColumnDefinitions;
+import com.datastax.oss.driver.api.core.cql.ExecutionInfo;
 import com.datastax.oss.driver.api.core.DefaultConsistencyLevel;
 import com.datastax.oss.driver.api.core.DriverTimeoutException;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
@@ -32,6 +35,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscriber;
+import org.reactivestreams.Subscription;
 
 import java.time.Duration;
 import java.util.Base64;
@@ -125,6 +131,7 @@ public class PersonResourceErrorTest {
                 resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
                 resource.target("/person/export").request().get(),
+                resource.target("/person/export/reactive").request().get(),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
                         .put(Entity.json(new Person(UUID.randomUUID(), "A", "B", "a@example.com"))),
@@ -188,6 +195,40 @@ public class PersonResourceErrorTest {
         assertThat(tookMillis, allOf(greaterThanOrEqualTo(DEADLINE.toMillis()), lessThan(5_000L)));
     }
 
+    /** A reactive result that fails with {@code failure}, or never signals anything when it is {@code null}. */
+    private record FailingRows(Throwable failure) implements MappedReactiveResultSet<Person> {
+        @Override
+        public void subscribe(Subscriber<? super Person> subscriber) {
+            subscriber.onSubscribe(new Subscription() {
+                @Override
+                public void request(long n) {
+                }
+
+                @Override
+                public void cancel() {
+                }
+            });
+            if (failure != null) {
+                subscriber.onError(failure);
+            }
+        }
+
+        @Override
+        public Publisher<? extends ColumnDefinitions> getColumnDefinitions() {
+            return subscriber -> { };
+        }
+
+        @Override
+        public Publisher<? extends ExecutionInfo> getExecutionInfos() {
+            return subscriber -> { };
+        }
+
+        @Override
+        public Publisher<Boolean> wasApplied() {
+            return subscriber -> { };
+        }
+    }
+
     /** Every call fails with {@link #FAILURE}, or never completes when it is {@code null}. */
     private static final class FailingPersonDao implements PersonDAO {
 
@@ -219,6 +260,11 @@ public class PersonResourceErrorTest {
         @Override
         public CompletionStage<Long> count() {
             return fail();
+        }
+
+        @Override
+        public MappedReactiveResultSet<Person> findAllReactive() {
+            return new FailingRows(FAILURE.get());
         }
 
         @Override

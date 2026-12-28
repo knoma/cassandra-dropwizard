@@ -1,5 +1,6 @@
 package com.knoma.web.resource;
 
+import com.datastax.dse.driver.api.mapper.reactive.MappedReactiveResultSet;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.knoma.web.async.AsyncCompletion;
@@ -48,6 +49,11 @@ public class PersonBatchLookupTest {
 
         @Override
         public CompletionStage<Long> count() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public MappedReactiveResultSet<Person> findAllReactive() {
             throw new UnsupportedOperationException();
         }
 

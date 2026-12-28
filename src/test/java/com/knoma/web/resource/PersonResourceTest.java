@@ -387,6 +387,27 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void reactiveExportStreamsTheSameRows() {
+        Set<String> created = new HashSet<>();
+        IntStream.range(0, 5).forEach(i -> created.add(createTestPerson().id().toString()));
+        long expectedRows = count();
+
+        // window=2: at most two rows requested ahead of the writer.
+        List<String> lines = given().queryParam("window", 2)
+                .when().get("/person/export/reactive")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .contentType(PersonExportResource.NDJSON)
+                .extract().body().asString().lines().toList();
+
+        Set<String> ids = new HashSet<>();
+        lines.forEach(line -> ids.add(JsonPath.from(line).getString("id")));
+        assertThat((long) lines.size(), is(expectedRows));
+        assertThat(ids.size(), is(lines.size()));
+        assertThat(ids, hasItems(created.toArray(String[]::new)));
+    }
+
+    @Test
     public void exportRejectsOutOfRangePageSize() {
         given().queryParam("pageSize", 0)
                 .when().get("/person/export")

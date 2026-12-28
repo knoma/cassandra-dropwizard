@@ -1,5 +1,6 @@
 package com.knoma.web.dao;
 
+import com.datastax.dse.driver.api.mapper.reactive.MappedReactiveResultSet;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.mapper.annotations.Dao;
 import com.datastax.oss.driver.api.mapper.annotations.Delete;
@@ -54,6 +55,14 @@ public interface PersonDAO {
     @Query("SELECT count(*) FROM ${qualifiedTableId}")
     @StatementAttributes(executionProfileName = "full-scan")
     CompletionStage<Long> count();
+
+    /**
+     * All rows as a Reactive Streams publisher. The driver fetches further pages only as the subscriber signals
+     * demand, so a slow consumer slows the reads (see {@code BlockingSubscriber}).
+     */
+    @Select
+    @StatementAttributes(idempotence = true)
+    MappedReactiveResultSet<Person> findAllReactive();
 
     /**
      * One page of all rows. {@code statement} sets the page size and the paging state of the
