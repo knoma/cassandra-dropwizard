@@ -5,6 +5,7 @@ import com.datastax.oss.driver.api.core.DefaultConsistencyLevel;
 import com.datastax.oss.driver.api.core.DriverTimeoutException;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.datastax.oss.driver.api.core.NoNodeAvailableException;
+import com.datastax.oss.driver.api.core.RequestThrottlingException;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ProtocolError;
@@ -106,7 +107,8 @@ public class PersonResourceErrorTest {
                 new UnavailableException(null, DefaultConsistencyLevel.QUORUM, 2, 1),
                 new ReadTimeoutException(null, DefaultConsistencyLevel.QUORUM, 1, 2, false),
                 new WriteTimeoutException(null, DefaultConsistencyLevel.QUORUM, 1, 2, WriteType.SIMPLE),
-                new OverloadedException(null));
+                new OverloadedException(null),
+                new RequestThrottlingException("The session has too many queued requests"));
         return Stream.of(Completion.values())
                 .flatMap(completion -> failures.stream().map(failure -> Arguments.of(completion, failure)));
     }

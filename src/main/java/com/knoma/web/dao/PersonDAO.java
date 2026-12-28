@@ -20,8 +20,12 @@ import java.util.function.UnaryOperator;
 @Dao
 public interface PersonDAO {
 
-    /** Completes with {@code null} when no row matches. */
+    /**
+     * Completes with {@code null} when no row matches. Idempotent, so the driver may retry it and send speculative
+     * executions to another replica. Writes stay non-idempotent: replaying one could overwrite a newer write.
+     */
     @Select
+    @StatementAttributes(idempotence = true)
     CompletionStage<Person> findById(UUID id);
 
     /** Upsert: Cassandra inserts and updates are the same operation. */
@@ -56,5 +60,6 @@ public interface PersonDAO {
      * previous page; the iterable's {@code currentPage()} holds at most one page.
      */
     @Select
+    @StatementAttributes(idempotence = true)
     CompletionStage<MappedAsyncPagingIterable<Person>> findAll(UnaryOperator<BoundStatementBuilder> statement);
 }

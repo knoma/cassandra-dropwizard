@@ -1,5 +1,8 @@
 package com.knoma.web.resource;
 
+import com.datastax.oss.driver.api.core.CqlSession;
+import com.datastax.oss.driver.api.core.config.DefaultDriverOption;
+import com.datastax.oss.driver.api.core.config.DriverExecutionProfile;
 import com.knoma.web.WebApp;
 import com.knoma.web.config.WebConfig;
 import com.knoma.web.pojo.Person;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testcontainers.cassandra.CassandraContainer;
+import ru.vyarus.dropwizard.guice.injector.lookup.InjectorLookup;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -429,6 +433,25 @@ public class PersonResourceTest {
         assertThat(metrics.getInt("gauges.'s0.connected-nodes'.value"), greaterThan(0));
         Map<String, Object> gauges = metrics.getMap("gauges");
         assertThat(gauges.keySet(), hasItem(allOf(startsWith("s0.nodes."), endsWith(".pool.open-connections"))));
+    }
+
+    @Test
+    public void driverRunsWithThrottlerAndSpeculativeExecutions() {
+        CqlSession session = InjectorLookup.getInjector(RULE.getApplication()).orElseThrow()
+                .getInstance(CqlSession.class);
+        DriverExecutionProfile config = session.getContext().getConfig().getDefaultProfile();
+
+        assertThat(config.getString(DefaultDriverOption.REQUEST_THROTTLER_CLASS), endsWith("ConcurrencyLimitingRequestThrottler"));
+        assertThat(config.getInt(DefaultDriverOption.REQUEST_THROTTLER_MAX_CONCURRENT_REQUESTS), is(256));
+        assertThat(config.getString(DefaultDriverOption.SPECULATIVE_EXECUTION_POLICY_CLASS), endsWith("ConstantSpeculativeExecutionPolicy"));
+        assertThat(config.getInt(DefaultDriverOption.SPECULATIVE_EXECUTION_MAX), is(2));
+
+        JsonPath metrics = given().port(RULE.getAdminPort()).when().get("/metrics")
+                .then().statusCode(200).extract().jsonPath();
+        assertThat(metrics.getMap("timers").keySet(), hasItem("s0.throttling.delay"));
+        assertThat(metrics.getMap("gauges").keySet(), hasItem("s0.throttling.queue-size"));
+        assertThat(metrics.getMap("counters").keySet(),
+                hasItem(allOf(startsWith("s0.nodes."), endsWith(".speculative-executions"))));
     }
 
     @Test

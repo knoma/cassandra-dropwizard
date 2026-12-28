@@ -3,6 +3,7 @@ package com.knoma.web.errors;
 import com.datastax.oss.driver.api.core.AllNodesFailedException;
 import com.datastax.oss.driver.api.core.DriverException;
 import com.datastax.oss.driver.api.core.DriverTimeoutException;
+import com.datastax.oss.driver.api.core.RequestThrottlingException;
 import com.datastax.oss.driver.api.core.servererrors.BootstrappingException;
 import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ReadTimeoutException;
@@ -16,7 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Cassandra being unreachable, overloaded or short of replicas is transient, so clients get {@code 503} and can
+ * Cassandra being unreachable, overloaded or short of replicas (or our own request throttler being full) is transient, so clients get {@code 503} and can
  * retry. Any other driver error is a logged {@code 500}, as Dropwizard does for unmapped exceptions.
  * <p>
  * Jersey calls this directly for stages that had already failed when the resource method returned; for stages that
@@ -39,7 +40,8 @@ public class CassandraExceptionMapper implements ExceptionMapper<DriverException
                  ReadTimeoutException _,
                  WriteTimeoutException _,
                  OverloadedException _,
-                 BootstrappingException _ -> cassandraUnavailable(exception);
+                 BootstrappingException _,
+                 RequestThrottlingException _ -> cassandraUnavailable(exception); // our own throttler queue is full
             default -> fallback.toResponse(exception);
         };
     }
