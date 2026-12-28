@@ -41,6 +41,9 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.testcontainers:testcontainers-cassandra:2.0.5")
+    // Real HTTP container for ResourceExtension tests: the in-memory one can't suspend async requests.
+    // Keep in step with the Jersey version Dropwizard uses (jersey.version in io.dropwizard:dropwizard-dependencies).
+    testImplementation("org.glassfish.jersey.test-framework.providers:jersey-test-framework-provider-grizzly2:3.1.12")
 
     // Add JUnit Vintage engine if you have JUnit 3 or 4 tests you want to run
     // testRuntimeOnly("org.junit.vintage:junit-vintage-engine") // Uncomment if needed

@@ -289,6 +289,17 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void getAllRejectsTamperedPageToken() {
+        // Valid base64url, but not a paging state Cassandra issued.
+        String tampered = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("not a real paging state".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        given().accept(ContentType.JSON).queryParam("pageToken", tampered)
+                .when().get("/person/all")
+                .then().log().ifValidationFails().statusCode(400)
+                .body("message", equalTo("Invalid pageToken"));
+    }
+
+    @Test
     public void healthCheckReportsCassandraHealthy() {
         given()
                 .port(RULE.getAdminPort())
