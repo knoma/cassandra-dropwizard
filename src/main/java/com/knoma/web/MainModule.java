@@ -1,6 +1,7 @@
 package com.knoma.web;
 
 import com.codahale.metrics.InstrumentedExecutorService;
+import com.codahale.metrics.MetricRegistry;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
@@ -51,5 +52,12 @@ public class MainModule extends DropwizardAwareModule<WebConfig> {
                         environment().lifecycle().virtualExecutorService(AsyncCompletion.RESPONSE_EXECUTOR),
                         environment().metrics(), AsyncCompletion.RESPONSE_EXECUTOR),
                 configuration().getRequestDeadline().toJavaDuration());
+    }
+
+    /** Dropwizard's registry (/metrics on the admin port), for resources that record their own metrics. */
+    @Provides
+    @Singleton
+    public MetricRegistry provideMetricRegistry() {
+        return environment().metrics();
     }
 }

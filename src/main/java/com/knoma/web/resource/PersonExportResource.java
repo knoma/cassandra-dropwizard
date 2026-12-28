@@ -1,5 +1,7 @@
 package com.knoma.web.resource;
 
+import com.codahale.metrics.Meter;
+import com.codahale.metrics.MetricRegistry;
 import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +38,9 @@ import java.util.concurrent.CompletionStage;
  *   {@code join()} is cheap. Straight-line blocking code, no callback chain.</li>
  * </ul>
  * A failure after streaming has started can't change the status any more; the response is cut off instead.
+ * <p>
+ * Both exports count the rows they read from Cassandra and write in the {@value #ROWS_METER} meter. Comparing it
+ * with what a slow client has received shows the backpressure: see examples/backpressure.sh.
  */
 @Path("/person/export")
 public class PersonExportResource {
@@ -44,18 +49,22 @@ public class PersonExportResource {
     static final int DEFAULT_PAGE_SIZE = 500;
     static final int MAX_PAGE_SIZE = 5000;
     static final int DEFAULT_WINDOW = 256;
+    /** Rows both exports have read from Cassandra and written to a response. */
+    public static final String ROWS_METER = "person-export.rows";
 
     private static final Logger LOG = LoggerFactory.getLogger(PersonExportResource.class);
 
     private final PersonDAO dao;
     private final AsyncCompletion async;
     private final ObjectWriter writer;
+    private final Meter rowsMeter;
 
     @Inject
-    public PersonExportResource(PersonDAO dao, AsyncCompletion async, ObjectMapper mapper) {
+    public PersonExportResource(PersonDAO dao, AsyncCompletion async, ObjectMapper mapper, MetricRegistry metrics) {
         this.dao = dao;
         this.async = async;
         this.writer = mapper.writerFor(Person.class);
+        this.rowsMeter = metrics.meter(ROWS_METER);
     }
 
     @GET
@@ -108,6 +117,7 @@ public class PersonExportResource {
             for (Person person = rows.next(); person != null; person = rows.next()) {
                 out.write(writer.writeValueAsBytes(person));
                 out.write('\n');
+                rowsMeter.mark();
                 if (++written % window == 0) {
                     out.flush();
                 }
@@ -132,6 +142,7 @@ public class PersonExportResource {
                 for (Person person : page.currentPage()) {
                     out.write(writer.writeValueAsBytes(person));
                     out.write('\n');
+                    rowsMeter.mark();
                     rows++;
                 }
                 out.flush(); // hand the page to the client before asking Cassandra for the next one

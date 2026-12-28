@@ -34,6 +34,7 @@ public class PersonImportConcurrencyTest {
         final AtomicInteger maxInFlight = new AtomicInteger();
         final Set<UUID> saved = ConcurrentHashMap.newKeySet();
         final Set<Boolean> callerIsVirtual = ConcurrentHashMap.newKeySet();
+        final Set<Integer> ttls = ConcurrentHashMap.newKeySet();
         private final ExecutorService writes;
 
         SlowSaveDao(ExecutorService writes) {
@@ -41,7 +42,8 @@ public class PersonImportConcurrencyTest {
         }
 
         @Override
-        public CompletionStage<Void> save(Person person) {
+        public CompletionStage<Void> saveWithTtl(Person person, int ttl) {
+            ttls.add(ttl);
             callerIsVirtual.add(Thread.currentThread().isVirtual());
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
             return CompletableFuture.runAsync(() -> {
@@ -57,6 +59,11 @@ public class PersonImportConcurrencyTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+        }
+
+        @Override
+        public CompletionStage<Void> save(Person person) {
+            throw new UnsupportedOperationException(); // the import writes with saveWithTtl
         }
 
         @Override
@@ -111,13 +118,14 @@ public class PersonImportConcurrencyTest {
                 .collect(Collectors.joining("\n"));
 
         long start = System.nanoTime();
-        var result = resource.importPersons(new ByteArrayInputStream(ndjson.getBytes(StandardCharsets.UTF_8)));
+        var result = resource.importPersons(new ByteArrayInputStream(ndjson.getBytes(StandardCharsets.UTF_8)), 600);
         long tookMillis = (System.nanoTime() - start) / 1_000_000;
 
         assertThat(result.get("imported"), is(64));
         assertThat(dao.saved.size(), is(64));
         assertThat(dao.maxInFlight.get(), allOf(greaterThan(1), lessThanOrEqualTo(PersonImportResource.CONCURRENCY)));
-        assertThat(dao.callerIsVirtual, contains(true)); // mapConcurrent runs each write on a virtual thread
+        assertThat(dao.callerIsVirtual, contains(true));
+        assertThat(dao.ttls, contains(600)); // ?ttlSeconds reaches every write // mapConcurrent runs each write on a virtual thread
         // 64 writes x 20ms one by one would take >= 1280ms; 16 at a time takes about 80ms.
         assertThat(tookMillis, lessThan(1_000L));
     }
