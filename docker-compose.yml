@@ -40,6 +40,7 @@ services:
       CASSANDRA_HOST: cassandra
       CASSANDRA_PORT: 9042
       CASSANDRA_DC: datacenter1
+      ADMIN_BIND_HOST: 0.0.0.0  # publish the admin port (9001); it is loopback-only by default
       APP_JVM_OPTIONS: -Xms128M -Xmx128M -XX:+DisableExplicitGC
     ports:
       - "9000:9000"  # HTTP port

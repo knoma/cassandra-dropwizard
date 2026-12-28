@@ -10,6 +10,9 @@ server:
   adminConnectors:
     - type: http
       port: 9001
+      # Dropwizard 5 binds the admin port (health checks, metrics, tasks) to loopback unless told otherwise.
+      # Containers need 0.0.0.0 to publish it; docker-compose.yml sets ADMIN_BIND_HOST for that.
+      bindHost: ${ADMIN_BIND_HOST:-127.0.0.1}
 cassandra:
   type: basic
   contactPoints:
