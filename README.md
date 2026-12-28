@@ -87,7 +87,7 @@ flowchart LR
 | `GET` | `/person/search?lastName=…[&limit&pageToken]` | by last name, case-insensitive | `200` |
 | `GET` | `/person/export[?pageSize]` | everyone, as NDJSON | `200` |
 | `GET` | `/person/export/reactive[?window]` | everyone, as NDJSON, via Reactive Streams | `200` |
-| `POST` | `/person/import` | upsert persons from NDJSON | `200` |
+| `POST` | `/person/import[?ttlSeconds=N]` | upsert persons from NDJSON, optionally expiring | `200` |
 | `GET` | `/person/count[?fresh=true]` | number of persons | `200` |
 
 A person is `{"id": "<uuid>", "firstName": "…", "lastName": "…", "email": "…"}`. Only `id` is required, and `email`
@@ -143,7 +143,8 @@ curl -XPOST localhost:9000/person/import -H 'Content-Type: application/x-ndjson'
 ```
 
 The import takes up to 10,000 lines and validates all of them before writing any. A bad line gives `400` with
-`Line N: …`, and nothing is written. Rows are upserted, so you can safely re-run an import.
+`Line N: …`, and nothing is written. Rows are upserted, so you can safely re-run an import. `?ttlSeconds=N` makes
+every imported row expire after N seconds, which is handy for demo data.
 
 ### Count
 
@@ -245,6 +246,24 @@ sequenceDiagram
 
 The paged `/person/export` reaches the same result with plain blocking code: it fetches one page at a time on the
 request's virtual thread.
+
+Both exports count the rows they read from Cassandra and write in the `person-export.rows` meter (admin
+`/metrics`). Three ways to see the backpressure:
+
+- [`examples/backpressure.sh`](examples/backpressure.sh) imports 100,000 rows that expire after 15 minutes, then
+  downloads the reactive export with a rate-limited curl. Every second it prints the client's row count next to the
+  server's: the server stays a roughly constant distance ahead (the TCP buffers) instead of racing to the end.
+  ```shell
+  ./examples/backpressure.sh                    # ROWS, RATE (curl --limit-rate), TTL, BASE, ADMIN to change it
+  ```
+- [`examples/ReactiveClient.java`](examples/ReactiveClient.java) is reactive on both ends: it reads the same export
+  with the JDK's own Reactive Streams interfaces (`java.util.concurrent.Flow`), asking for a fixed number of lines
+  every 100ms, and prints the same comparison. Run it after `backpressure.sh` has loaded the rows:
+  ```shell
+  java examples/ReactiveClient.java 5000        # rows per second
+  ```
+- [`BlockingSubscriberTest`](src/test/java/com/knoma/web/async/BlockingSubscriberTest.java) checks the bound itself:
+  never more than `window` rows requested ahead of the writer.
 
 ### Background count
 
@@ -353,6 +372,7 @@ Metrics worth knowing:
 | Metric | What |
 |---|---|
 | `persons.count` | the background count |
+| `person-export.rows` | rows the exports have read from Cassandra and written |
 | `person-responses.*`, `person-count-refresh.*` | the app's executors |
 | `s0.cql-requests`, `s0.cql-client-timeouts` | driver request latency and timeouts |
 | `s0.throttling.delay`, `.queue-size`, `.errors` | the request throttler |
@@ -421,6 +441,8 @@ src/main/resources/
   application.conf               driver settings (throttler, execution profiles)
 examples/
   demo.sh                        calls every endpoint
+  backpressure.sh                makes the reactive export's backpressure visible
+  ReactiveClient.java            a Flow-based (Reactive Streams) client for the export
   persons.ndjson                 sample import data
   CompactHeaders.java            compact object header measurement
 ```
