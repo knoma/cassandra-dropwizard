@@ -78,8 +78,8 @@ flowchart LR
 
 | Method | Path | What | Success |
 |---|---|---|---|
-| `PUT` | `/person` | create or replace (upsert) | `201` |
-| `POST` | `/person[?ttlSeconds=N]` | create only if the id is free, optionally expiring | `201`, `409` if it exists |
+| `PUT` | `/person` | create or replace (upsert) | `201` + `Location` |
+| `POST` | `/person[?ttlSeconds=N]` | create only if the id is free, optionally expiring | `201` + `Location`, `409` if it exists |
 | `GET` | `/person/{id}` | one person | `200`, `404` |
 | `DELETE` | `/person/{id}` | delete | `204`, also when absent |
 | `GET` | `/person?ids=a,b,…` | up to 100 persons, read in parallel | `200` |
@@ -91,7 +91,8 @@ flowchart LR
 | `GET` | `/person/count[?fresh=true]` | number of persons | `200` |
 
 A person is `{"id": "<uuid>", "firstName": "…", "lastName": "…", "email": "…"}`. Only `id` is required, and `email`
-must be a valid address.
+must be a valid address. `PUT` and `POST` answer `201 Created` with the person in the body and its URL in the
+`Location` header, for example `Location: http://localhost:9000/person/66992983-af17-43ad-9fc9-b9a654a42d36`.
 
 ### Create, read, delete
 
