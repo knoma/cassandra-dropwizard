@@ -221,7 +221,10 @@ would take one at a time.
 
 `/person/export/reactive` subscribes to the driver's `MappedReactiveResultSet` (a Reactive Streams `Publisher`).
 [`BlockingSubscriber`](src/main/java/com/knoma/web/async/BlockingSubscriber.java) never has more than `window` rows
-requested, so a slow client slows down the reads from Cassandra instead of filling memory.
+requested, so the app holds at most one window plus the driver's current page (5000 rows) in memory, however large
+the table. A slow client slows down the reads from Cassandra once the TCP buffers between it and the app are full.
+Those buffers grow to several MB, so a small export (20,000 rows is about 2.5 MB) is read from Cassandra in under a
+second even when the client takes much longer to download it.
 
 ```mermaid
 sequenceDiagram
