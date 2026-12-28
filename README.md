@@ -63,3 +63,11 @@ Delete a person. Returns `204`, including when the person doesn't exist.
 ```shell script
 curl -v -XDELETE "localhost:9000/person/66992983-af17-43ad-9fc9-b9a654a42d36"
 ```
+
+### Errors
+Errors are JSON: `{"code": <status>, "message": "..."}`, except validation errors (`422`), which are `{"errors": ["..."]}`.
+ - `400`: malformed JSON, out-of-range `limit`, or a `pageToken` that wasn't issued by this service
+ - `404`: unknown person, or an `id` that isn't a UUID
+ - `422`: a body that fails validation (missing `id`, invalid `email`)
+ - `503`: Cassandra is unreachable, overloaded or short of replicas; retry later
+ - `500`: anything else (logged with an error ID that is also included in the response)
