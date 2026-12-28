@@ -12,7 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 
 /**
- * A row of {@code cass_drop.person}. The mapper reads records through their accessors (FLUENT getters) and
+ * A row of {@code <keyspace>.person} ({@code cass_drop} by default). The mapper reads records through their accessors (FLUENT getters) and
  * builds them with the canonical constructor (immutable entity); Jackson handles records natively.
  */
 @Entity

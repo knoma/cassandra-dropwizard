@@ -24,19 +24,21 @@ import java.util.regex.Pattern;
  * ({@code person-export.rows} in /metrics). With backpressure, the server stays a roughly constant number of rows
  * ahead (what the buffers between them hold) instead of racing to the end.
  * <p>
- * Needs no dependencies. With the app running (docker compose up -d) and a table large enough to outgrow those
- * buffers (examples/backpressure.sh can load one):
+ * Needs no dependencies. It reads from the demo app, so load a table large enough to outgrow those buffers first:
  * <pre>
- *   java examples/ReactiveClient.java                      # 5000 rows/s, localhost
- *   java examples/ReactiveClient.java 2000 http://host:9000 http://host:9001
+ *   docker compose --profile demo up -d
+ *   ./examples/backpressure.sh load
+ *   java examples/ReactiveClient.java                      # 5000 rows/s, the demo app on 9100/9101
+ *   java examples/ReactiveClient.java 2000 http://host:9100 http://host:9101
+ *   ./examples/backpressure.sh clean
  * </pre>
  */
 public class ReactiveClient {
 
     public static void main(String[] args) throws Exception {
         int rowsPerSecond = args.length > 0 ? Integer.parseInt(args[0]) : 5000;
-        String base = args.length > 1 ? args[1] : "http://localhost:9000";
-        String admin = args.length > 2 ? args[2] : "http://localhost:9001";
+        String base = args.length > 1 ? args[1] : "http://localhost:9100";
+        String admin = args.length > 2 ? args[2] : "http://localhost:9101";
 
         HttpClient http = HttpClient.newHttpClient();
         long serverBefore = serverRows(http, admin);

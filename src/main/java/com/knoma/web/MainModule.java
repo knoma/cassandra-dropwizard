@@ -20,7 +20,6 @@ import ru.vyarus.dropwizard.guice.module.support.DropwizardAwareModule;
  */
 public class MainModule extends DropwizardAwareModule<WebConfig> {
 
-    static final String KEYSPACE = "cass_drop";
     static final String PERSON_TABLE = "person";
 
     private final CassandraBundle<WebConfig> cassandraBundle;
@@ -47,7 +46,7 @@ public class MainModule extends DropwizardAwareModule<WebConfig> {
     @Provides
     @Singleton
     public PersonDAO providePersonDao(CqlSession session) {
-        return new PersonMapperBuilder(session).build().personDao(KEYSPACE, PERSON_TABLE);
+        return new PersonMapperBuilder(session).build().personDao(configuration().getKeyspace(), PERSON_TABLE);
     }
 
     /** Responses finish on virtual threads; Dropwizard shuts the executor down with the application. */
