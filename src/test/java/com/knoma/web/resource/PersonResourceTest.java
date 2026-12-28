@@ -283,6 +283,37 @@ public class PersonResourceTest {
     }
 
     @Test
+    public void batchLookupReturnsFoundPersonsInOrderAndMissingIds() {
+        Person first = createTestPerson();
+        Person second = createTestPerson();
+        UUID unknown = UUID.randomUUID();
+
+        given().accept(ContentType.JSON)
+                .queryParam("ids", second.id() + "," + unknown + ", " + first.id() + "," + second.id())
+                .when().get("/person")
+                .then().log().ifValidationFails()
+                .statusCode(200)
+                .body("items.id", contains(second.id().toString(), first.id().toString()))
+                .body("missing", contains(unknown.toString()));
+    }
+
+    @Test
+    public void batchLookupRejectsBadIds() {
+        given().when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", containsString("ids is required"));
+
+        given().queryParam("ids", UUID.randomUUID() + ",not-a-uuid")
+                .when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", is("Invalid id: not-a-uuid"));
+
+        String tooMany = String.join(",", IntStream.range(0, PersonResource.MAX_BATCH_IDS + 1)
+                .mapToObj(i -> UUID.randomUUID().toString()).toList());
+        given().queryParam("ids", tooMany)
+                .when().get("/person")
+                .then().log().ifValidationFails().statusCode(400).body("message", containsString("At most"));
+    }
+
+    @Test
     public void getAllRejectsOutOfRangeLimit() {
         given().accept(ContentType.JSON).queryParam("limit", 0)
                 .when().get("/person/all")

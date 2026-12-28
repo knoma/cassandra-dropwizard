@@ -110,6 +110,7 @@ public class PersonResourceErrorTest {
         for (Response response : List.of(
                 resource.target("/person/" + UUID.randomUUID()).request().get(),
                 resource.target("/person/count").request().get(),
+                resource.target("/person").queryParam("ids", UUID.randomUUID() + "," + UUID.randomUUID()).request().get(),
                 resource.target("/person/all").request().get(),
                 resource.target("/person/" + UUID.randomUUID()).request().delete(),
                 resource.target("/person").request()
