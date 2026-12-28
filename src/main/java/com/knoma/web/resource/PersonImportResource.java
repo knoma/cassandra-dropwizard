@@ -4,7 +4,7 @@ import com.codahale.metrics.annotation.Timed;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
-import com.google.inject.Inject;
+import jakarta.inject.Inject;
 import com.knoma.web.dao.PersonDAO;
 import com.knoma.web.pojo.Person;
 import io.dropwizard.jersey.validation.Validators;

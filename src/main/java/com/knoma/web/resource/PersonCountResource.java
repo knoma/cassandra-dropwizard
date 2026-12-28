@@ -1,7 +1,7 @@
 package com.knoma.web.resource;
 
 import com.codahale.metrics.annotation.Timed;
-import com.google.inject.Inject;
+import jakarta.inject.Inject;
 import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.count.PersonCount;
 import com.knoma.web.count.PersonCountMonitor;

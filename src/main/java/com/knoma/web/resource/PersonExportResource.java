@@ -6,7 +6,7 @@ import com.codahale.metrics.annotation.Timed;
 import com.datastax.oss.driver.api.core.MappedAsyncPagingIterable;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
-import com.google.inject.Inject;
+import jakarta.inject.Inject;
 import com.knoma.web.async.AsyncCompletion;
 import com.knoma.web.async.BlockingSubscriber;
 import com.knoma.web.dao.PersonDAO;
