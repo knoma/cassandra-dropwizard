@@ -24,6 +24,25 @@ cassandra:
   type: basic
   requestOptionsFactory:
     requestTimeout: 2s
+  # The driver's own metrics, published in Dropwizard's registry (/metrics) as s0.<metric> and
+  # s0.nodes.<host:port>.<metric>. All available names: advanced.metrics.session.enabled / .node.enabled in the
+  # driver's reference.conf (inside java-driver-core.jar).
+  metricsEnabled: true
+  sessionMetrics:
+    - connected-nodes
+    - cql-requests
+    - cql-client-timeouts
+    - bytes-sent
+    - bytes-received
+  nodeMetrics:
+    - pool.open-connections
+    - pool.in-flight
+    - cql-messages
+    - errors.request.read-timeouts
+    - errors.request.write-timeouts
+    - errors.request.unavailables
+    - errors.request.others
+    - retries.total
   contactPoints:
     - host: ${CASSANDRA_HOST:-localhost}
       port: ${CASSANDRA_PORT:-9042}

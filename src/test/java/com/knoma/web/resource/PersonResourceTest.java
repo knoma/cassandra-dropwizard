@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -371,6 +372,19 @@ public class PersonResourceTest {
         assertThat(metrics.getLong("gauges.'persons.count'.value"), is(rows));
         assertThat(metrics.getLong("meters.'person-responses.completed'.count"), greaterThan(0L));
         assertThat(metrics.getLong("meters.'person-count-refresh.completed'.count"), greaterThan(0L));
+    }
+
+    @Test
+    public void metricsIncludeCassandraDriverMetrics() {
+        createTestPerson();
+
+        JsonPath metrics = given().port(RULE.getAdminPort()).when().get("/metrics")
+                .then().statusCode(200).extract().jsonPath();
+
+        assertThat(metrics.getLong("timers.'s0.cql-requests'.count"), greaterThan(0L));
+        assertThat(metrics.getInt("gauges.'s0.connected-nodes'.value"), greaterThan(0));
+        Map<String, Object> gauges = metrics.getMap("gauges");
+        assertThat(gauges.keySet(), hasItem(allOf(startsWith("s0.nodes."), endsWith(".pool.open-connections"))));
     }
 
     @Test
